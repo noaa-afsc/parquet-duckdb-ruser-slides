@@ -9,9 +9,9 @@
 <link href="index_files/libs/quarto-html/quarto-syntax-highlighting-7b1528b1cba7e9f63f59baa7408a6f56.css" rel="stylesheet" id="quarto-text-highlighting-styles"><meta charset="utf-8">
   <meta name="generator" content="quarto-1.11.9">
 
-  <meta name="author" content="NMFS Alaska / North Pacific R User Group">
-  <meta name="dcterms.date" content="2026-11-23">
-  <title>Modern Tabular Workflows in R</title>
+  <meta name="author" content="NMFS Open Science - R User Group">
+  <meta name="dcterms.date" content="2026-12-01">
+  <title>Parquet files &amp; DuckDB Workflows for Tabular Data in R</title>
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -102,7 +102,7 @@
     code span.vs { color: #008000; } /* VerbatimString */
     code span.wa { color: #696969; font-style: italic; } /* Warning */
   </style>
-  <link rel="stylesheet" href="index_files/libs/revealjs/dist/theme/quarto-3a73374677e317d12326a15f8d6dc69f.css">
+  <link rel="stylesheet" href="index_files/libs/revealjs/dist/theme/quarto-4d520151b15c5d465d7eb96a0ef509dc.css">
   <link href="index_files/libs/revealjs/plugin/quarto-line-highlight/line-highlight.css" rel="stylesheet">
   <link href="index_files/libs/revealjs/plugin/reveal-menu/menu.css" rel="stylesheet">
   <link href="index_files/libs/revealjs/plugin/reveal-menu/quarto-menu.css" rel="stylesheet">
@@ -201,26 +201,27 @@
     <div class="slides">
 
 <section id="title-slide" class="quarto-title-block">
-  <h1 class="title">Modern Tabular Workflows in R</h1>
-  <p class="subtitle">Apache Parquet &amp; DuckDB for Marine Mammal and Fisheries Science</p>
+  <h1 class="title">Parquet files &amp; DuckDB Workflows for Tabular Data in R</h1>
+  <p class="subtitle">Adding Marine Mammals and Fish to the Duck Pond</p>
 
 <div class="quarto-title-authors">
 <div class="quarto-title-author">
 <div class="quarto-title-author-name">
-NMFS Alaska / North Pacific R User Group
+NMFS Open Science - R User Group
 </div>
 </div>
 </div>
 
-  <p class="date">2026-11-23</p>
+  <p class="date">2026-12-01</p>
 </section>
-<section id="why-are-we-talking-about-file-formats" class="slide level2">
-<h2>Why Are We Talking About File Formats?</h2>
-<p>Our datasets outgrew <code>read.csv()</code> and <code>load(".RData")</code> years ago.</p>
+<section id="why-bother-.csv-.rds-and-.rdata-are-fine" class="slide level2">
+<h2>Why Bother? – <code>.csv</code>, <code>.rds</code>, and <code>.RData</code> are fine!</h2>
+<p>Most of us learned R when datasets fit comfortably in <code>read_csv()</code> – or, gasp!, Excel.</p>
 <ul>
-<li><strong>Telemetry, acoustics, survey hauls:</strong> millions of rows, hierarchical events, spatial geometries</li>
-<li><strong>Compute is shifting:</strong> on-premise servers <span class="math inline">\(\rightarrow\)</span> Google Cloud (GCP / GCS buckets)</li>
-<li><strong>Tools are shifting:</strong> RStudio <span class="math inline">\(\rightarrow\)</span> Positron, plus AI coding assistants</li>
+<li><strong>Data grew:</strong> modern data collection routinely span millions of rows, nested events, and spatial geometries</li>
+<li><strong>Infrastructure changes:</strong> Local network drives <span class="math inline">\(\rightarrow\)</span> Google Cloud Storage (<code>gs://</code> buckets)</li>
+<li><strong>Open data responsibilities:</strong> CSV an other formats lack data typing &amp; metadata</li>
+<li><strong>Tooling and workflows evolving:</strong> RStudio <span class="math inline">\(\rightarrow\)</span> Positron, paired with AI coding assistants</li>
 </ul>
 <div class="callout callout-note callout-titled callout-style-default">
 <div class="callout-body">
@@ -231,131 +232,936 @@ NMFS Alaska / North Pacific R User Group
 <p><strong>Note</strong></p>
 </div>
 <div class="callout-content">
-<p><strong>Goal for today (30 min):</strong> Leave ready to start an R project that writes Parquet files and queries them rapidly with DuckDB.</p>
+<p><strong>Objective for Today:</strong> Inspire you to start your next R project with data stored as <strong>Parquet</strong> and lean on <strong>DuckDB</strong> for data queries and key analysis steps.</p>
 </div>
 </div>
 </div>
 </section>
-<section id="the-pain-with-csv-.rds-and-.rdata" class="slide level2">
-<h2>The Pain with CSV, <code>.rds</code>, and <code>.RData</code></h2>
-<table class="caption-top">
-<colgroup>
-<col style="width: 50%">
-<col style="width: 50%">
-</colgroup>
-<thead>
-<tr class="header">
-<th>Format</th>
-<th>Pain point at scale</th>
-</tr>
-</thead>
-<tbody>
-<tr class="odd">
-<td><strong>CSV</strong></td>
-<td>Slow text parsing; fragile type guessing (<code>NA</code>s turn numeric columns into text); must scan all rows; no nested or spatial types</td>
-</tr>
-<tr class="even">
-<td><strong><code>.rds</code> / <code>.RData</code></strong></td>
-<td>R-only binary; must deserialize the <em>entire</em> object into RAM; <code>.RData</code> pollutes the global environment</td>
-</tr>
-</tbody>
-</table>
-<p>When you only need <code>sex</code>, <code>age_class</code>, and <code>depth_max</code> for QA-valid dives, reading a 286 MB CSV or <code>.rds</code> still pays the full I/O and memory cost.</p>
-</section>
-<section id="todays-stack-at-a-glance" class="slide level2">
-<h2>Today’s Stack at a Glance</h2>
+<section id="whats-new-w-parquet-duckdb" class="slide level2">
+<h2>What’s New w/ Parquet &amp; DuckDB</h2>
 <div class="cell" data-layout-align="default">
 <div class="cell-output-display">
 <div>
 <p></p><figure class=""><p></p>
 <div>
-<svg id="mermaid-figure-1" width="1104" xmlns="http://www.w3.org/2000/svg" xlink="http://www.w3.org/1999/xlink" class="flowchart" style="; display: block; margin: auto auto auto auto" viewbox="0 0 1178.171875 222" role="graphics-document document" aria-roledescription="flowchart-v2" height="442">
-<style>#mermaid-figure-1{font-family:"trebuchet ms",verdana,arial,sans-serif;font-size:16px;fill:#000000;}@keyframes edge-animation-frame{from{stroke-dashoffset:0;}}@keyframes dash{to{stroke-dashoffset:0;}}#mermaid-figure-1 .edge-animation-slow{stroke-dasharray:9,5!important;stroke-dashoffset:900;animation:dash 50s linear infinite;stroke-linecap:round;}#mermaid-figure-1 .edge-animation-fast{stroke-dasharray:9,5!important;stroke-dashoffset:900;animation:dash 20s linear infinite;stroke-linecap:round;}#mermaid-figure-1 .error-icon{fill:#552222;}#mermaid-figure-1 .error-text{fill:#552222;stroke:#552222;}#mermaid-figure-1 .edge-thickness-normal{stroke-width:1px;}#mermaid-figure-1 .edge-thickness-thick{stroke-width:3.5px;}#mermaid-figure-1 .edge-pattern-solid{stroke-dasharray:0;}#mermaid-figure-1 .edge-thickness-invisible{stroke-width:0;fill:none;}#mermaid-figure-1 .edge-pattern-dashed{stroke-dasharray:3;}#mermaid-figure-1 .edge-pattern-dotted{stroke-dasharray:2;}#mermaid-figure-1 .marker{fill:#666;stroke:#666;}#mermaid-figure-1 .marker.cross{stroke:#666;}#mermaid-figure-1 svg{font-family:"trebuchet ms",verdana,arial,sans-serif;font-size:16px;}#mermaid-figure-1 p{margin:0;}#mermaid-figure-1 .label{font-family:"trebuchet ms",verdana,arial,sans-serif;color:#000000;}#mermaid-figure-1 .cluster-label text{fill:#333;}#mermaid-figure-1 .cluster-label span{color:#333;}#mermaid-figure-1 .cluster-label span p{background-color:transparent;}#mermaid-figure-1 .label text,#mermaid-figure-1 span{fill:#000000;color:#000000;}#mermaid-figure-1 .node rect,#mermaid-figure-1 .node circle,#mermaid-figure-1 .node ellipse,#mermaid-figure-1 .node polygon,#mermaid-figure-1 .node path{fill:#eee;stroke:#999;stroke-width:1px;}#mermaid-figure-1 .rough-node .label text,#mermaid-figure-1 .node .label text,#mermaid-figure-1 .image-shape .label,#mermaid-figure-1 .icon-shape .label{text-anchor:middle;}#mermaid-figure-1 .node .katex path{fill:#000;stroke:#000;stroke-width:1px;}#mermaid-figure-1 .rough-node .label,#mermaid-figure-1 .node .label,#mermaid-figure-1 .image-shape .label,#mermaid-figure-1 .icon-shape .label{text-align:center;}#mermaid-figure-1 .node.clickable{cursor:pointer;}#mermaid-figure-1 .root .anchor path{fill:#666!important;stroke-width:0;stroke:#666;}#mermaid-figure-1 .arrowheadPath{fill:#333333;}#mermaid-figure-1 .edgePath .path{stroke:#666;stroke-width:2.0px;}#mermaid-figure-1 .flowchart-link{stroke:#666;fill:none;}#mermaid-figure-1 .edgeLabel{background-color:white;text-align:center;}#mermaid-figure-1 .edgeLabel p{background-color:white;}#mermaid-figure-1 .edgeLabel rect{opacity:0.5;background-color:white;fill:white;}#mermaid-figure-1 .labelBkg{background-color:rgba(255, 255, 255, 0.5);}#mermaid-figure-1 .cluster rect{fill:hsl(0, 0%, 98.9215686275%);stroke:#707070;stroke-width:1px;}#mermaid-figure-1 .cluster text{fill:#333;}#mermaid-figure-1 .cluster span{color:#333;}#mermaid-figure-1 div.mermaidTooltip{position:absolute;text-align:center;max-width:200px;padding:2px;font-family:"trebuchet ms",verdana,arial,sans-serif;font-size:12px;background:hsl(-160, 0%, 93.3333333333%);border:1px solid #707070;border-radius:2px;pointer-events:none;z-index:100;}#mermaid-figure-1 .flowchartTitleText{text-anchor:middle;font-size:18px;fill:#000000;}#mermaid-figure-1 rect.text{fill:none;stroke-width:0;}#mermaid-figure-1 .icon-shape,#mermaid-figure-1 .image-shape{background-color:white;text-align:center;}#mermaid-figure-1 .icon-shape p,#mermaid-figure-1 .image-shape p{background-color:white;padding:2px;}#mermaid-figure-1 .icon-shape rect,#mermaid-figure-1 .image-shape rect{opacity:0.5;background-color:white;fill:white;}#mermaid-figure-1 .label-icon{display:inline-block;height:1em;overflow:visible;vertical-align:-0.125em;}#mermaid-figure-1 .node .label-icon path{fill:currentColor;stroke:revert;stroke-width:revert;}#mermaid-figure-1 :root{--mermaid-font-family:"trebuchet ms",verdana,arial,sans-serif;}</style>
-<g><marker id="mermaid-1795472066877_flowchart-v2-pointEnd" class="marker flowchart-v2" viewbox="0 0 10 10" refx="5" refy="5" markerunits="userSpaceOnUse" markerwidth="8" markerheight="8" orient="auto"><path d="M 0 0 L 10 5 L 0 10 z" class="arrowMarkerPath" style="stroke-width: 1; stroke-dasharray: 1, 0;"></path></marker><marker id="mermaid-1795472066877_flowchart-v2-pointStart" class="marker flowchart-v2" viewbox="0 0 10 10" refx="4.5" refy="5" markerunits="userSpaceOnUse" markerwidth="8" markerheight="8" orient="auto"><path d="M 0 5 L 10 10 L 10 0 z" class="arrowMarkerPath" style="stroke-width: 1; stroke-dasharray: 1, 0;"></path></marker><marker id="mermaid-1795472066877_flowchart-v2-circleEnd" class="marker flowchart-v2" viewbox="0 0 10 10" refx="11" refy="5" markerunits="userSpaceOnUse" markerwidth="11" markerheight="11" orient="auto"><circle cx="5" cy="5" r="5" class="arrowMarkerPath" style="stroke-width: 1; stroke-dasharray: 1, 0;"></circle></marker><marker id="mermaid-1795472066877_flowchart-v2-circleStart" class="marker flowchart-v2" viewbox="0 0 10 10" refx="-1" refy="5" markerunits="userSpaceOnUse" markerwidth="11" markerheight="11" orient="auto"><circle cx="5" cy="5" r="5" class="arrowMarkerPath" style="stroke-width: 1; stroke-dasharray: 1, 0;"></circle></marker><marker id="mermaid-1795472066877_flowchart-v2-crossEnd" class="marker cross flowchart-v2" viewbox="0 0 11 11" refx="12" refy="5.2" markerunits="userSpaceOnUse" markerwidth="11" markerheight="11" orient="auto"><path d="M 1,1 l 9,9 M 10,1 l -9,9" class="arrowMarkerPath" style="stroke-width: 2; stroke-dasharray: 1, 0;"></path></marker><marker id="mermaid-1795472066877_flowchart-v2-crossStart" class="marker cross flowchart-v2" viewbox="0 0 11 11" refx="-1" refy="5.2" markerunits="userSpaceOnUse" markerwidth="11" markerheight="11" orient="auto"><path d="M 1,1 l 9,9 M 10,1 l -9,9" class="arrowMarkerPath" style="stroke-width: 2; stroke-dasharray: 1, 0;"></path></marker><g class="root"><g class="clusters"></g><g class="edgePaths"><path d="M191.984,53L205.549,53C219.115,53,246.245,53,272.741,57.235C299.238,61.47,325.101,69.939,338.033,74.174L350.964,78.409" id="L_SRC_PQ_0" class="edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style=";" data-edge="true" data-et="edge" data-id="L_SRC_PQ_0" data-points="W3sieCI6MTkxLjk4NDM3NSwieSI6NTN9LHsieCI6MjczLjM3NSwieSI6NTN9LHsieCI6MzU0Ljc2NTYyNSwieSI6NzkuNjUzOTAzODM3NjcwOTJ9XQ==" marker-end="url(#mermaid-1795472066877_flowchart-v2-pointEnd)"></path><path d="M546.203,75.927L559.361,71.106C572.518,66.285,598.833,56.642,624.482,51.821C650.13,47,675.112,47,687.603,47L700.094,47" id="L_PQ_DUCK_0" class="edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style=";" data-edge="true" data-et="edge" data-id="L_PQ_DUCK_0" data-points="W3sieCI6NTQ2LjIwMzEyNSwieSI6NzUuOTI2OTU3OTk5NzMxNjN9LHsieCI6NjI1LjE0ODQzNzUsInkiOjQ3fSx7IngiOjcwNC4wOTM3NSwieSI6NDd9XQ==" marker-end="url(#mermaid-1795472066877_flowchart-v2-pointEnd)"></path><path d="M546.203,146.073L559.361,150.894C572.518,155.715,598.833,165.358,625.316,170.179C651.799,175,678.451,175,691.776,175L705.102,175" id="L_PQ_POS_0" class="edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style=";" data-edge="true" data-et="edge" data-id="L_PQ_POS_0" data-points="W3sieCI6NTQ2LjIwMzEyNSwieSI6MTQ2LjA3MzA0MjAwMDI2ODM3fSx7IngiOjYyNS4xNDg0Mzc1LCJ5IjoxNzV9LHsieCI6NzA5LjEwMTU2MjUsInkiOjE3NX1d" marker-end="url(#mermaid-1795472066877_flowchart-v2-pointEnd)"></path><path d="M871.875,47L885.036,47C898.198,47,924.521,47,950.177,47C975.833,47,1000.823,47,1013.318,47L1025.813,47" id="L_DUCK_R_0" class="edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style=";" data-edge="true" data-et="edge" data-id="L_DUCK_R_0" data-points="W3sieCI6ODcxLjg3NSwieSI6NDd9LHsieCI6OTUwLjg0Mzc1LCJ5Ijo0N30seyJ4IjoxMDI5LjgxMjUsInkiOjQ3fV0=" marker-end="url(#mermaid-1795472066877_flowchart-v2-pointEnd)"></path><path d="M182.922,169L197.997,169C213.073,169,243.224,169,271.231,164.765C299.238,160.53,325.101,152.061,338.033,147.826L350.964,143.591" id="L_DD_PQ_0" class="edge-thickness-normal edge-pattern-dotted edge-thickness-normal edge-pattern-solid flowchart-link" style=";" data-edge="true" data-et="edge" data-id="L_DD_PQ_0" data-points="W3sieCI6MTgyLjkyMTg3NSwieSI6MTY5fSx7IngiOjI3My4zNzUsInkiOjE2OX0seyJ4IjozNTQuNzY1NjI1LCJ5IjoxNDIuMzQ2MDk2MTYyMzI5MDh9XQ==" marker-end="url(#mermaid-1795472066877_flowchart-v2-pointEnd)"></path></g><g class="edgeLabels"><g class="edgeLabel" transform="translate(273.375, 53)"><g class="label" data-id="L_SRC_PQ_0" transform="translate(-56.390625, -12)"><foreignobject width="112.78125" height="24">
+<svg id="mermaid-figure-1" width="1104" xmlns="http://www.w3.org/2000/svg" xlink="http://www.w3.org/1999/xlink" class="flowchart" style="; display: block; margin: auto auto auto auto" viewbox="0 0 1278.328125 386" role="graphics-document document" aria-roledescription="flowchart-v2" height="374">
+<style>#mermaid-figure-1{font-family:"trebuchet ms",verdana,arial,sans-serif;font-size:20px;fill:#000000;}@keyframes edge-animation-frame{from{stroke-dashoffset:0;}}@keyframes dash{to{stroke-dashoffset:0;}}#mermaid-figure-1 .edge-animation-slow{stroke-dasharray:9,5!important;stroke-dashoffset:900;animation:dash 50s linear infinite;stroke-linecap:round;}#mermaid-figure-1 .edge-animation-fast{stroke-dasharray:9,5!important;stroke-dashoffset:900;animation:dash 20s linear infinite;stroke-linecap:round;}#mermaid-figure-1 .error-icon{fill:#552222;}#mermaid-figure-1 .error-text{fill:#552222;stroke:#552222;}#mermaid-figure-1 .edge-thickness-normal{stroke-width:1px;}#mermaid-figure-1 .edge-thickness-thick{stroke-width:3.5px;}#mermaid-figure-1 .edge-pattern-solid{stroke-dasharray:0;}#mermaid-figure-1 .edge-thickness-invisible{stroke-width:0;fill:none;}#mermaid-figure-1 .edge-pattern-dashed{stroke-dasharray:3;}#mermaid-figure-1 .edge-pattern-dotted{stroke-dasharray:2;}#mermaid-figure-1 .marker{fill:#666;stroke:#666;}#mermaid-figure-1 .marker.cross{stroke:#666;}#mermaid-figure-1 svg{font-family:"trebuchet ms",verdana,arial,sans-serif;font-size:20px;}#mermaid-figure-1 p{margin:0;}#mermaid-figure-1 .label{font-family:"trebuchet ms",verdana,arial,sans-serif;color:#000000;}#mermaid-figure-1 .cluster-label text{fill:#333;}#mermaid-figure-1 .cluster-label span{color:#333;}#mermaid-figure-1 .cluster-label span p{background-color:transparent;}#mermaid-figure-1 .label text,#mermaid-figure-1 span{fill:#000000;color:#000000;}#mermaid-figure-1 .node rect,#mermaid-figure-1 .node circle,#mermaid-figure-1 .node ellipse,#mermaid-figure-1 .node polygon,#mermaid-figure-1 .node path{fill:#eee;stroke:#999;stroke-width:1px;}#mermaid-figure-1 .rough-node .label text,#mermaid-figure-1 .node .label text,#mermaid-figure-1 .image-shape .label,#mermaid-figure-1 .icon-shape .label{text-anchor:middle;}#mermaid-figure-1 .node .katex path{fill:#000;stroke:#000;stroke-width:1px;}#mermaid-figure-1 .rough-node .label,#mermaid-figure-1 .node .label,#mermaid-figure-1 .image-shape .label,#mermaid-figure-1 .icon-shape .label{text-align:center;}#mermaid-figure-1 .node.clickable{cursor:pointer;}#mermaid-figure-1 .root .anchor path{fill:#666!important;stroke-width:0;stroke:#666;}#mermaid-figure-1 .arrowheadPath{fill:#333333;}#mermaid-figure-1 .edgePath .path{stroke:#666;stroke-width:2.0px;}#mermaid-figure-1 .flowchart-link{stroke:#666;fill:none;}#mermaid-figure-1 .edgeLabel{background-color:white;text-align:center;}#mermaid-figure-1 .edgeLabel p{background-color:white;}#mermaid-figure-1 .edgeLabel rect{opacity:0.5;background-color:white;fill:white;}#mermaid-figure-1 .labelBkg{background-color:rgba(255, 255, 255, 0.5);}#mermaid-figure-1 .cluster rect{fill:hsl(0, 0%, 98.9215686275%);stroke:#707070;stroke-width:1px;}#mermaid-figure-1 .cluster text{fill:#333;}#mermaid-figure-1 .cluster span{color:#333;}#mermaid-figure-1 div.mermaidTooltip{position:absolute;text-align:center;max-width:200px;padding:2px;font-family:"trebuchet ms",verdana,arial,sans-serif;font-size:12px;background:hsl(-160, 0%, 93.3333333333%);border:1px solid #707070;border-radius:2px;pointer-events:none;z-index:100;}#mermaid-figure-1 .flowchartTitleText{text-anchor:middle;font-size:18px;fill:#000000;}#mermaid-figure-1 rect.text{fill:none;stroke-width:0;}#mermaid-figure-1 .icon-shape,#mermaid-figure-1 .image-shape{background-color:white;text-align:center;}#mermaid-figure-1 .icon-shape p,#mermaid-figure-1 .image-shape p{background-color:white;padding:2px;}#mermaid-figure-1 .icon-shape rect,#mermaid-figure-1 .image-shape rect{opacity:0.5;background-color:white;fill:white;}#mermaid-figure-1 .label-icon{display:inline-block;height:1em;overflow:visible;vertical-align:-0.125em;}#mermaid-figure-1 .node .label-icon path{fill:currentColor;stroke:revert;stroke-width:revert;}#mermaid-figure-1 :root{--mermaid-font-family:"trebuchet ms",verdana,arial,sans-serif;}</style>
+<g><marker id="mermaid-1796154875184_flowchart-v2-pointEnd" class="marker flowchart-v2" viewbox="0 0 10 10" refx="5" refy="5" markerunits="userSpaceOnUse" markerwidth="8" markerheight="8" orient="auto"><path d="M 0 0 L 10 5 L 0 10 z" class="arrowMarkerPath" style="stroke-width: 1; stroke-dasharray: 1, 0;"></path></marker><marker id="mermaid-1796154875184_flowchart-v2-pointStart" class="marker flowchart-v2" viewbox="0 0 10 10" refx="4.5" refy="5" markerunits="userSpaceOnUse" markerwidth="8" markerheight="8" orient="auto"><path d="M 0 5 L 10 10 L 10 0 z" class="arrowMarkerPath" style="stroke-width: 1; stroke-dasharray: 1, 0;"></path></marker><marker id="mermaid-1796154875184_flowchart-v2-circleEnd" class="marker flowchart-v2" viewbox="0 0 10 10" refx="11" refy="5" markerunits="userSpaceOnUse" markerwidth="11" markerheight="11" orient="auto"><circle cx="5" cy="5" r="5" class="arrowMarkerPath" style="stroke-width: 1; stroke-dasharray: 1, 0;"></circle></marker><marker id="mermaid-1796154875184_flowchart-v2-circleStart" class="marker flowchart-v2" viewbox="0 0 10 10" refx="-1" refy="5" markerunits="userSpaceOnUse" markerwidth="11" markerheight="11" orient="auto"><circle cx="5" cy="5" r="5" class="arrowMarkerPath" style="stroke-width: 1; stroke-dasharray: 1, 0;"></circle></marker><marker id="mermaid-1796154875184_flowchart-v2-crossEnd" class="marker cross flowchart-v2" viewbox="0 0 11 11" refx="12" refy="5.2" markerunits="userSpaceOnUse" markerwidth="11" markerheight="11" orient="auto"><path d="M 1,1 l 9,9 M 10,1 l -9,9" class="arrowMarkerPath" style="stroke-width: 2; stroke-dasharray: 1, 0;"></path></marker><marker id="mermaid-1796154875184_flowchart-v2-crossStart" class="marker cross flowchart-v2" viewbox="0 0 11 11" refx="-1" refy="5.2" markerunits="userSpaceOnUse" markerwidth="11" markerheight="11" orient="auto"><path d="M 1,1 l 9,9 M 10,1 l -9,9" class="arrowMarkerPath" style="stroke-width: 2; stroke-dasharray: 1, 0;"></path></marker><g class="root"><g class="clusters"></g><g class="edgePaths"><path d="M639.164,168L639.164,172.167C639.164,176.333,639.164,184.667,639.164,193C639.164,201.333,639.164,209.667,639.164,213.833L639.164,218" id="L_TRAD_MOD_0" class="edge-thickness-invisible edge-pattern-solid" style=";" data-edge="true" data-et="edge" data-id="L_TRAD_MOD_0" data-points="W3sieCI6NjM5LjE2NDA2MjUsInkiOjE2OH0seyJ4Ijo2MzkuMTY0MDYyNSwieSI6MTkzfSx7IngiOjYzOS4xNjQwNjI1LCJ5IjoyMTh9XQ=="></path></g><g class="edgeLabels"><g class="edgeLabel"><g class="label" data-id="L_TRAD_MOD_0" transform="translate(0, 0)"><foreignobject width="0" height="0">
+<div class="labelBkg" data-xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;">
+<span class="edgeLabel"></span>
+</div>
+</foreignobject></g></g></g><g class="nodes"><g class="root" transform="translate(6.0625, 210)"><g class="clusters"><g class="cluster" id="MOD" data-look="classic"><rect style="" x="8" y="8" width="1250.203125" height="160"></rect><g class="cluster-label" transform="translate(533.1015625, 8)"><foreignobject width="200" height="90">
+<div data-xmlns="http://www.w3.org/1999/xhtml" style="display: table; white-space: break-spaces; line-height: 1.5; max-width: 200px; text-align: center; width: 200px;">
+<span class="nodeLabel">
+<p>
+Parquet + DuckDB Workflow — Scan Selectively Before R
+</p>
+</span>
+</div>
+</foreignobject></g></g></g><g class="edgePaths"><path d="M285.422,88L308.301,88C331.18,88,376.938,88,422.029,88C467.12,88,511.544,88,533.757,88L555.969,88" id="L_M1_M2_0" class="edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style=";" data-edge="true" data-et="edge" data-id="L_M1_M2_0" data-points="W3sieCI6Mjg1LjQyMTg3NSwieSI6ODh9LHsieCI6NDIyLjY5NTMxMjUsInkiOjg4fSx7IngiOjU1OS45Njg3NSwieSI6ODh9XQ==" marker-end="url(#mermaid-1796154875184_flowchart-v2-pointEnd)"></path><path d="M755.438,88L778.354,88C801.271,88,847.104,88,892.271,88C937.438,88,981.938,88,1004.188,88L1026.438,88" id="L_M2_M3_0" class="edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style=";" data-edge="true" data-et="edge" data-id="L_M2_M3_0" data-points="W3sieCI6NzU1LjQzNzUsInkiOjg4fSx7IngiOjg5Mi45Mzc1LCJ5Ijo4OH0seyJ4IjoxMDMwLjQzNzUsInkiOjg4fV0=" marker-end="url(#mermaid-1796154875184_flowchart-v2-pointEnd)"></path></g><g class="edgeLabels"><g class="edgeLabel" transform="translate(422.6953125, 88)"><g class="label" data-id="L_M1_M2_0" transform="translate(-99.7734375, -30)"><foreignobject width="199.546875" height="60">
 <div class="labelBkg" data-xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;">
 <span class="edgeLabel">
 <p>
-DuckDB / arrow
+Read ONLY needed<br>columns &amp; row chunks
 </p>
 </span>
 </div>
-</foreignobject></g></g><g class="edgeLabel" transform="translate(625.1484375, 47)"><g class="label" data-id="L_PQ_DUCK_0" transform="translate(-53.9453125, -12)"><foreignobject width="107.890625" height="24">
+</foreignobject></g></g><g class="edgeLabel" transform="translate(892.9375, 88)"><g class="label" data-id="L_M2_M3_0" transform="translate(-100, -30)"><foreignobject width="200" height="60">
+<div class="labelBkg" data-xmlns="http://www.w3.org/1999/xhtml" style="display: table; white-space: break-spaces; line-height: 1.5; max-width: 200px; text-align: center; width: 200px;">
+<span class="edgeLabel">
+<p>
+collect() small summary
+</p>
+</span>
+</div>
+</foreignobject></g></g></g><g class="nodes"><g class="node default" id="flowchart-M1-3" transform="translate(165.4609375, 88)"><rect class="basic label-container" style="" x="-119.9609375" y="-45" width="239.921875" height="90"></rect><g class="label" style="" transform="translate(-89.9609375, -30)"><rect></rect><foreignobject width="179.921875" height="60">
+<div data-xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 300px; text-align: center;">
+<span class="nodeLabel">
+<p>
+Parquet Storage<br>(Local disk or gs://)
+</p>
+</span>
+</div>
+</foreignobject></g></g><g class="node default" id="flowchart-M2-4" transform="translate(657.703125, 88)"><rect class="basic label-container" style="" x="-97.734375" y="-45" width="195.46875" height="90"></rect><g class="label" style="" transform="translate(-67.734375, -30)"><rect></rect><foreignobject width="135.46875" height="60">
+<div data-xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 300px; text-align: center;">
+<span class="nodeLabel">
+<p>
+DuckDB Engine<br>(dbplyr or SQL)
+</p>
+</span>
+</div>
+</foreignobject></g></g><g class="node default" id="flowchart-M3-5" transform="translate(1125.5703125, 88)"><rect class="basic label-container" style="" x="-95.1328125" y="-45" width="190.265625" height="90"></rect><g class="label" style="" transform="translate(-65.1328125, -30)"><rect></rect><foreignobject width="130.265625" height="60">
+<div data-xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 300px; text-align: center;">
+<span class="nodeLabel">
+<p>
+R / ggplot2 /<br>mgcv / Quarto
+</p>
+</span>
+</div>
+</foreignobject></g></g></g></g><g class="root" transform="translate(0, 0)"><g class="clusters"><g class="cluster" id="TRAD" data-look="classic"><rect style="" x="8" y="8" width="1262.328125" height="160"></rect><g class="cluster-label" transform="translate(539.1640625, 8)"><foreignobject width="200" height="120">
+<div data-xmlns="http://www.w3.org/1999/xhtml" style="display: table; white-space: break-spaces; line-height: 1.5; max-width: 200px; text-align: center; width: 200px;">
+<span class="nodeLabel">
+<p>
+Traditional R Workflow — Load Everything into RAM First
+</p>
+</span>
+</div>
+</foreignobject></g></g></g><g class="edgePaths"><path d="M334.484,88L354.204,88C373.924,88,413.365,88,452.138,88C490.911,88,529.018,88,548.072,88L567.125,88" id="L_T1_T2_0" class="edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style=";" data-edge="true" data-et="edge" data-id="L_T1_T2_0" data-points="W3sieCI6MzM0LjQ4NDM3NSwieSI6ODh9LHsieCI6NDUyLjgwNDY4NzUsInkiOjg4fSx7IngiOjU3MS4xMjUsInkiOjg4fV0=" marker-end="url(#mermaid-1796154875184_flowchart-v2-pointEnd)"></path><path d="M857.875,88L874.193,88C890.51,88,923.146,88,955.115,88C987.083,88,1018.385,88,1034.036,88L1049.688,88" id="L_T2_T3_0" class="edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style=";" data-edge="true" data-et="edge" data-id="L_T2_T3_0" data-points="W3sieCI6ODU3Ljg3NSwieSI6ODh9LHsieCI6OTU1Ljc4MTI1LCJ5Ijo4OH0seyJ4IjoxMDUzLjY4NzUsInkiOjg4fV0=" marker-end="url(#mermaid-1796154875184_flowchart-v2-pointEnd)"></path></g><g class="edgeLabels"><g class="edgeLabel" transform="translate(452.8046875, 88)"><g class="label" data-id="L_T1_T2_0" transform="translate(-80.8203125, -15)"><foreignobject width="161.640625" height="30">
 <div class="labelBkg" data-xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;">
 <span class="edgeLabel">
 <p>
-Zero-copy scan
+Unpack entire file
 </p>
 </span>
 </div>
-</foreignobject></g></g><g class="edgeLabel" transform="translate(625.1484375, 175)"><g class="label" data-id="L_PQ_POS_0" transform="translate(-52.6484375, -12)"><foreignobject width="105.296875" height="24">
+</foreignobject></g></g><g class="edgeLabel" transform="translate(955.78125, 88)"><g class="label" data-id="L_T2_T3_0" transform="translate(-60.40625, -15)"><foreignobject width="120.8125" height="30">
 <div class="labelBkg" data-xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;">
 <span class="edgeLabel">
 <p>
-Direct preview
+dplyr::filter()
 </p>
 </span>
 </div>
-</foreignobject></g></g><g class="edgeLabel" transform="translate(950.84375, 47)"><g class="label" data-id="L_DUCK_R_0" transform="translate(-53.96875, -12)"><foreignobject width="107.9375" height="24">
+</foreignobject></g></g></g><g class="nodes"><g class="node default" id="flowchart-T1-0" transform="translate(189.9921875, 88)"><rect class="basic label-container" style="" x="-144.4921875" y="-45" width="288.984375" height="90"></rect><g class="label" style="" transform="translate(-114.4921875, -30)"><rect></rect><foreignobject width="228.984375" height="60">
+<div data-xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 300px; text-align: center;">
+<span class="nodeLabel">
+<p>
+CSV or .rds File<br>(All 1.75M rows × 23 cols)
+</p>
+</span>
+</div>
+</foreignobject></g></g><g class="node default" id="flowchart-T2-1" transform="translate(714.5, 88)"><rect class="basic label-container" style="" x="-143.375" y="-30" width="286.75" height="60"></rect><g class="label" style="" transform="translate(-113.375, -15)"><rect></rect><foreignobject width="226.75" height="30">
+<div data-xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 300px; text-align: center;">
+<span class="nodeLabel">
+<p>
+Full Data Frame in R RAM
+</p>
+</span>
+</div>
+</foreignobject></g></g><g class="node default" id="flowchart-T3-2" transform="translate(1143.2578125, 88)"><rect class="basic label-container" style="" x="-89.5703125" y="-30" width="179.140625" height="60"></rect><g class="label" style="" transform="translate(-59.5703125, -15)"><rect></rect><foreignobject width="119.140625" height="30">
+<div data-xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 300px; text-align: center;">
+<span class="nodeLabel">
+<p>
+Plot or Model
+</p>
+</span>
+</div>
+</foreignobject></g></g></g></g></g></g></g>
+</svg>
+</div>
+<p></p></figure><p></p>
+</div>
+</div>
+</div>
+<ul>
+<li><strong>Parquet (file format):</strong> Local project data on disk or cloud storage—replaces <code>.csv</code> and <code>.rds</code></li>
+<li><strong>DuckDB (query engine):</strong> Query engine inside R w/ native reads of Parquet—only loads what’s needed</li>
+</ul>
+</section>
+<section id="running-example-aleutian-harbor-seal-telemetry" class="slide level2">
+<h2>Running Example: Aleutian Harbor Seal Telemetry</h2>
+<p>Biologger data from <strong>75 harbor seal deployments</strong> across the Aleutian Islands:</p>
+<div class="columns">
+<div class="column" style="width:52%;">
+<ul>
+<li><strong>1,749,363 rows <span class="math inline">\(\times\)</span> 23 columns</strong></li>
+<li><strong>532,715 dives</strong> (<code>dive_start</code>, <code>dive_mid</code>, <code>dive_end</code>)</li>
+<li><strong>151k Argos &amp; FastGPS locations</strong>, capture/release points across <code>180°</code>, and haulout summaries</li>
+</ul>
+</div><div class="column" style="width:48%;">
+<p>Same dataset stored three ways in <code>data/</code>:</p>
+<ul>
+<li><strong>CSV:</strong> <code>285.5 MB</code> (<code>AleutianPv_DiveData4analysis.csv</code>)</li>
+<li><strong>RDS:</strong> <code>14.1 MB</code> (<code>AleutianPv_DiveData4analysis.rds</code>)</li>
+<li><strong>Parquet:</strong> <code>16.5 MB</code> single file (or <code>75</code> per-tag files)</li>
+</ul>
+</div></div>
+</section>
+<section>
+<section id="part-1-apache-parquet" class="title-slide slide level1" data-background-color="#003366">
+<h1>Part 1: Apache Parquet</h1>
+<p>Very fast, compressed, strictly typed tabular storage—open format supported across all major programming languages</p>
+</section>
+<section id="the-history-of-parquet-not-floors" class="slide level2">
+<h2>The History of Parquet (not floors)</h2>
+<ul>
+<li><strong>Origin Story:</strong> Co-developed by Twitter and Cloudera (inspired by Google’s <em>Dremel</em> system) and open-sourced under the Apache Software Foundation in 2013. Really took off in last 3-5 years w/ cloud infrastructure</li>
+<li><strong>The problem:</strong> CSVs inefficient at parsing text and data types are lost. Central database requires administrative overhead and restricted access. Not cloud optimized and egress costs add up</li>
+<li><strong>The design:</strong> An open source, language-neutral <strong>write-once, read-many</strong> file format engineered for analytical queries across R, Python, SQL, and optimized for cloud object storage</li>
+</ul>
+<div class="callout callout-note callout-titled callout-style-default">
+<div class="callout-body">
+<div class="callout-title">
+<div class="callout-icon-container">
+<i class="callout-icon"></i>
+</div>
+<p><strong>Note</strong></p>
+</div>
+<div class="callout-content">
+<p>Parquet is built for <strong>analytical scans</strong> (reading 4 columns across 2 million rows), not cell-by-cell spreadsheet editing. There’s still a time &amp; place for Excel and Google Sheets</p>
+</div>
+</div>
+</div>
+</section>
+<section id="why-columnar-storage-is-so-fast" class="slide level2">
+<h2>Why Columnar Storage Is So Fast</h2>
+<p>CSV stores data <strong>row by row</strong>; Parquet splits rows into <strong>Row Groups</strong> and stores each column contiguously with summary metadata in a footer:</p>
+<div class="cell" data-layout-align="default">
+<div class="cell-output-display">
+<div>
+<p></p><figure class=""><p></p>
+<div>
+<svg id="mermaid-figure-3" width="1104" xmlns="http://www.w3.org/2000/svg" xlink="http://www.w3.org/1999/xlink" class="flowchart" style="; display: block; margin: auto auto auto auto" viewbox="0 0 1220.765625 356" role="graphics-document document" aria-roledescription="flowchart-v2" height="326">
+<style>#mermaid-figure-3{font-family:"trebuchet ms",verdana,arial,sans-serif;font-size:20px;fill:#000000;}@keyframes edge-animation-frame{from{stroke-dashoffset:0;}}@keyframes dash{to{stroke-dashoffset:0;}}#mermaid-figure-3 .edge-animation-slow{stroke-dasharray:9,5!important;stroke-dashoffset:900;animation:dash 50s linear infinite;stroke-linecap:round;}#mermaid-figure-3 .edge-animation-fast{stroke-dasharray:9,5!important;stroke-dashoffset:900;animation:dash 20s linear infinite;stroke-linecap:round;}#mermaid-figure-3 .error-icon{fill:#552222;}#mermaid-figure-3 .error-text{fill:#552222;stroke:#552222;}#mermaid-figure-3 .edge-thickness-normal{stroke-width:1px;}#mermaid-figure-3 .edge-thickness-thick{stroke-width:3.5px;}#mermaid-figure-3 .edge-pattern-solid{stroke-dasharray:0;}#mermaid-figure-3 .edge-thickness-invisible{stroke-width:0;fill:none;}#mermaid-figure-3 .edge-pattern-dashed{stroke-dasharray:3;}#mermaid-figure-3 .edge-pattern-dotted{stroke-dasharray:2;}#mermaid-figure-3 .marker{fill:#666;stroke:#666;}#mermaid-figure-3 .marker.cross{stroke:#666;}#mermaid-figure-3 svg{font-family:"trebuchet ms",verdana,arial,sans-serif;font-size:20px;}#mermaid-figure-3 p{margin:0;}#mermaid-figure-3 .label{font-family:"trebuchet ms",verdana,arial,sans-serif;color:#000000;}#mermaid-figure-3 .cluster-label text{fill:#333;}#mermaid-figure-3 .cluster-label span{color:#333;}#mermaid-figure-3 .cluster-label span p{background-color:transparent;}#mermaid-figure-3 .label text,#mermaid-figure-3 span{fill:#000000;color:#000000;}#mermaid-figure-3 .node rect,#mermaid-figure-3 .node circle,#mermaid-figure-3 .node ellipse,#mermaid-figure-3 .node polygon,#mermaid-figure-3 .node path{fill:#eee;stroke:#999;stroke-width:1px;}#mermaid-figure-3 .rough-node .label text,#mermaid-figure-3 .node .label text,#mermaid-figure-3 .image-shape .label,#mermaid-figure-3 .icon-shape .label{text-anchor:middle;}#mermaid-figure-3 .node .katex path{fill:#000;stroke:#000;stroke-width:1px;}#mermaid-figure-3 .rough-node .label,#mermaid-figure-3 .node .label,#mermaid-figure-3 .image-shape .label,#mermaid-figure-3 .icon-shape .label{text-align:center;}#mermaid-figure-3 .node.clickable{cursor:pointer;}#mermaid-figure-3 .root .anchor path{fill:#666!important;stroke-width:0;stroke:#666;}#mermaid-figure-3 .arrowheadPath{fill:#333333;}#mermaid-figure-3 .edgePath .path{stroke:#666;stroke-width:2.0px;}#mermaid-figure-3 .flowchart-link{stroke:#666;fill:none;}#mermaid-figure-3 .edgeLabel{background-color:white;text-align:center;}#mermaid-figure-3 .edgeLabel p{background-color:white;}#mermaid-figure-3 .edgeLabel rect{opacity:0.5;background-color:white;fill:white;}#mermaid-figure-3 .labelBkg{background-color:rgba(255, 255, 255, 0.5);}#mermaid-figure-3 .cluster rect{fill:hsl(0, 0%, 98.9215686275%);stroke:#707070;stroke-width:1px;}#mermaid-figure-3 .cluster text{fill:#333;}#mermaid-figure-3 .cluster span{color:#333;}#mermaid-figure-3 div.mermaidTooltip{position:absolute;text-align:center;max-width:200px;padding:2px;font-family:"trebuchet ms",verdana,arial,sans-serif;font-size:12px;background:hsl(-160, 0%, 93.3333333333%);border:1px solid #707070;border-radius:2px;pointer-events:none;z-index:100;}#mermaid-figure-3 .flowchartTitleText{text-anchor:middle;font-size:18px;fill:#000000;}#mermaid-figure-3 rect.text{fill:none;stroke-width:0;}#mermaid-figure-3 .icon-shape,#mermaid-figure-3 .image-shape{background-color:white;text-align:center;}#mermaid-figure-3 .icon-shape p,#mermaid-figure-3 .image-shape p{background-color:white;padding:2px;}#mermaid-figure-3 .icon-shape rect,#mermaid-figure-3 .image-shape rect{opacity:0.5;background-color:white;fill:white;}#mermaid-figure-3 .label-icon{display:inline-block;height:1em;overflow:visible;vertical-align:-0.125em;}#mermaid-figure-3 .node .label-icon path{fill:currentColor;stroke:revert;stroke-width:revert;}#mermaid-figure-3 :root{--mermaid-font-family:"trebuchet ms",verdana,arial,sans-serif;}</style>
+<g><marker id="mermaid-1796154875473_flowchart-v2-pointEnd" class="marker flowchart-v2" viewbox="0 0 10 10" refx="5" refy="5" markerunits="userSpaceOnUse" markerwidth="8" markerheight="8" orient="auto"><path d="M 0 0 L 10 5 L 0 10 z" class="arrowMarkerPath" style="stroke-width: 1; stroke-dasharray: 1, 0;"></path></marker><marker id="mermaid-1796154875473_flowchart-v2-pointStart" class="marker flowchart-v2" viewbox="0 0 10 10" refx="4.5" refy="5" markerunits="userSpaceOnUse" markerwidth="8" markerheight="8" orient="auto"><path d="M 0 5 L 10 10 L 10 0 z" class="arrowMarkerPath" style="stroke-width: 1; stroke-dasharray: 1, 0;"></path></marker><marker id="mermaid-1796154875473_flowchart-v2-circleEnd" class="marker flowchart-v2" viewbox="0 0 10 10" refx="11" refy="5" markerunits="userSpaceOnUse" markerwidth="11" markerheight="11" orient="auto"><circle cx="5" cy="5" r="5" class="arrowMarkerPath" style="stroke-width: 1; stroke-dasharray: 1, 0;"></circle></marker><marker id="mermaid-1796154875473_flowchart-v2-circleStart" class="marker flowchart-v2" viewbox="0 0 10 10" refx="-1" refy="5" markerunits="userSpaceOnUse" markerwidth="11" markerheight="11" orient="auto"><circle cx="5" cy="5" r="5" class="arrowMarkerPath" style="stroke-width: 1; stroke-dasharray: 1, 0;"></circle></marker><marker id="mermaid-1796154875473_flowchart-v2-crossEnd" class="marker cross flowchart-v2" viewbox="0 0 11 11" refx="12" refy="5.2" markerunits="userSpaceOnUse" markerwidth="11" markerheight="11" orient="auto"><path d="M 1,1 l 9,9 M 10,1 l -9,9" class="arrowMarkerPath" style="stroke-width: 2; stroke-dasharray: 1, 0;"></path></marker><marker id="mermaid-1796154875473_flowchart-v2-crossStart" class="marker cross flowchart-v2" viewbox="0 0 11 11" refx="-1" refy="5.2" markerunits="userSpaceOnUse" markerwidth="11" markerheight="11" orient="auto"><path d="M 1,1 l 9,9 M 10,1 l -9,9" class="arrowMarkerPath" style="stroke-width: 2; stroke-dasharray: 1, 0;"></path></marker><g class="root"><g class="clusters"></g><g class="edgePaths"><path d="M610.383,138L610.383,142.167C610.383,146.333,610.383,154.667,610.383,163C610.383,171.333,610.383,179.667,610.383,183.833L610.383,188" id="L_CSV_PQ_0" class="edge-thickness-invisible edge-pattern-solid" style=";" data-edge="true" data-et="edge" data-id="L_CSV_PQ_0" data-points="W3sieCI6NjEwLjM4MjgxMjUsInkiOjEzOH0seyJ4Ijo2MTAuMzgyODEyNSwieSI6MTYzfSx7IngiOjYxMC4zODI4MTI1LCJ5IjoxODh9XQ=="></path></g><g class="edgeLabels"><g class="edgeLabel"><g class="label" data-id="L_CSV_PQ_0" transform="translate(0, 0)"><foreignobject width="0" height="0">
 <div class="labelBkg" data-xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;">
-<span class="edgeLabel">
+<span class="edgeLabel"></span>
+</div>
+</foreignobject></g></g></g><g class="nodes"><g class="root" transform="translate(0, 180)"><g class="clusters"><g class="cluster" id="PQ" data-look="classic"><rect style="" x="8" y="8" width="1204.765625" height="160"></rect><g class="cluster-label" transform="translate(510.3828125, 8)"><foreignobject width="200" height="90">
+<div data-xmlns="http://www.w3.org/1999/xhtml" style="display: table; white-space: break-spaces; line-height: 1.5; max-width: 200px; text-align: center; width: 200px;">
+<span class="nodeLabel">
 <p>
-Small summary
+Parquet: Columnar Chunks + Footer Metadata
 </p>
 </span>
 </div>
-</foreignobject></g></g><g class="edgeLabel" transform="translate(273.375, 169)"><g class="label" data-id="L_DD_PQ_0" transform="translate(-40.40625, -24)"><foreignobject width="80.8125" height="48">
+</foreignobject></g></g></g><g class="edgePaths"><path d="M224,88L230.25,88C236.5,88,249,88,261.5,88C274,88,286.5,88,292.75,88L299,88" id="L_C1_C2_0" class="edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style=";" data-edge="true" data-et="edge" data-id="L_C1_C2_0" data-points="W3sieCI6MjI0LCJ5Ijo4OH0seyJ4IjoyNjEuNSwieSI6ODh9LHsieCI6Mjk5LCJ5Ijo4OH1d"></path><path d="M470.375,88L476.625,88C482.875,88,495.375,88,507.875,88C520.375,88,532.875,88,539.125,88L545.375,88" id="L_C2_C3_0" class="edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style=";" data-edge="true" data-et="edge" data-id="L_C2_C3_0" data-points="W3sieCI6NDcwLjM3NSwieSI6ODh9LHsieCI6NTA3Ljg3NSwieSI6ODh9LHsieCI6NTQ1LjM3NSwieSI6ODh9XQ=="></path><path d="M747.016,88L753.266,88C759.516,88,772.016,88,783.849,88C795.682,88,806.849,88,812.432,88L818.016,88" id="L_C3_FT_0" class="edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style=";" data-edge="true" data-et="edge" data-id="L_C3_FT_0" data-points="W3sieCI6NzQ3LjAxNTYyNSwieSI6ODh9LHsieCI6Nzg0LjUxNTYyNSwieSI6ODh9LHsieCI6ODIyLjAxNTYyNSwieSI6ODh9XQ==" marker-end="url(#mermaid-1796154875473_flowchart-v2-pointEnd)"></path></g><g class="edgeLabels"><g class="edgeLabel"><g class="label" data-id="L_C1_C2_0" transform="translate(0, 0)"><foreignobject width="0" height="0">
 <div class="labelBkg" data-xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;">
-<span class="edgeLabel">
+<span class="edgeLabel"></span>
+</div>
+</foreignobject></g></g><g class="edgeLabel"><g class="label" data-id="L_C2_C3_0" transform="translate(0, 0)"><foreignobject width="0" height="0">
+<div class="labelBkg" data-xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;">
+<span class="edgeLabel"></span>
+</div>
+</foreignobject></g></g><g class="edgeLabel"><g class="label" data-id="L_C3_FT_0" transform="translate(0, 0)"><foreignobject width="0" height="0">
+<div class="labelBkg" data-xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;">
+<span class="edgeLabel"></span>
+</div>
+</foreignobject></g></g></g><g class="nodes"><g class="node default" id="flowchart-C1-3" transform="translate(134.75, 88)"><rect class="basic label-container" style="" x="-89.25" y="-30" width="178.5" height="60"></rect><g class="label" style="" transform="translate(-59.25, -15)"><rect></rect><foreignobject width="118.5" height="30">
+<div data-xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 320px; text-align: center;">
+<span class="nodeLabel">
 <p>
-Validates &amp;<br>documents
+Col: deployid
 </p>
 </span>
 </div>
-</foreignobject></g></g></g><g class="nodes"><g class="node default" id="flowchart-SRC-0" transform="translate(99.9921875, 53)"><rect class="basic label-container" style="" x="-91.9921875" y="-39" width="183.984375" height="78"></rect><g class="label" style="" transform="translate(-61.9921875, -24)"><rect></rect><foreignobject width="123.984375" height="48">
-<div data-xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;">
+</foreignobject></g></g><g class="node default" id="flowchart-C2-4" transform="translate(384.6875, 88)"><rect class="basic label-container" style="" x="-85.6875" y="-30" width="171.375" height="60"></rect><g class="label" style="" transform="translate(-55.6875, -15)"><rect></rect><foreignobject width="111.375" height="30">
+<div data-xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 320px; text-align: center;">
 <span class="nodeLabel">
 <p>
-Source Data<br>(CSV, Oracle, PG)
+Col: dt_type
 </p>
 </span>
 </div>
-</foreignobject></g></g><g class="node default" id="flowchart-PQ-1" transform="translate(450.484375, 111)"><rect class="basic label-container" style="" x="-95.71875" y="-39" width="191.4375" height="78"></rect><g class="label" style="" transform="translate(-65.71875, -24)"><rect></rect><foreignobject width="131.4375" height="48">
-<div data-xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;">
+</foreignobject></g></g><g class="node default" id="flowchart-C3-5" transform="translate(646.1953125, 88)"><rect class="basic label-container" style="" x="-100.8203125" y="-30" width="201.640625" height="60"></rect><g class="label" style="" transform="translate(-70.8203125, -15)"><rect></rect><foreignobject width="141.640625" height="30">
+<div data-xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 320px; text-align: center;">
 <span class="nodeLabel">
 <p>
-Parquet Data Lake<br>(Local or gs://)
+Col: depth_max
 </p>
 </span>
 </div>
-</foreignobject></g></g><g class="node default" id="flowchart-DUCK-3" transform="translate(787.984375, 47)"><rect class="basic label-container" style="" x="-83.890625" y="-39" width="167.78125" height="78"></rect><g class="label" style="" transform="translate(-53.890625, -24)"><rect></rect><foreignobject width="107.78125" height="48">
-<div data-xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;">
+</foreignobject></g></g><g class="node default" id="flowchart-FT-6" transform="translate(998.640625, 88)"><rect class="basic label-container" style="" x="-176.625" y="-45" width="353.25" height="90"></rect><g class="label" style="" transform="translate(-146.625, -30)"><rect></rect><foreignobject width="293.25" height="60">
+<div data-xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 320px; text-align: center;">
 <span class="nodeLabel">
 <p>
-DuckDB Engine<br>(SQL or dbplyr)
+Footer: Types + min/max stats<br>(Skips unused cols &amp; row groups)
 </p>
 </span>
 </div>
-</foreignobject></g></g><g class="node default" id="flowchart-POS-5" transform="translate(787.984375, 175)"><rect class="basic label-container" style="" x="-78.8828125" y="-39" width="157.765625" height="78"></rect><g class="label" style="" transform="translate(-48.8828125, -24)"><rect></rect><foreignobject width="97.765625" height="48">
-<div data-xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;">
+</foreignobject></g></g></g></g><g class="root" transform="translate(59.15625, 0)"><g class="clusters"><g class="cluster" id="CSV" data-look="classic"><rect style="" x="8" y="8" width="1086.453125" height="130"></rect><g class="cluster-label" transform="translate(451.2265625, 8)"><foreignobject width="200" height="90">
+<div data-xmlns="http://www.w3.org/1999/xhtml" style="display: table; white-space: break-spaces; line-height: 1.5; max-width: 200px; text-align: center; width: 200px;">
 <span class="nodeLabel">
 <p>
-Positron<br>Data Explorer
+CSV: Row-by-Row Text (Must Scan All 23 Columns)
 </p>
 </span>
 </div>
-</foreignobject></g></g><g class="node default" id="flowchart-R-7" transform="translate(1099.9921875, 47)"><rect class="basic label-container" style="" x="-70.1796875" y="-39" width="140.359375" height="78"></rect><g class="label" style="" transform="translate(-40.1796875, -24)"><rect></rect><foreignobject width="80.359375" height="48">
-<div data-xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;">
+</foreignobject></g></g></g><g class="edgePaths"><path d="M331.891,73L338.141,73C344.391,73,356.891,73,368.724,73C380.557,73,391.724,73,397.307,73L402.891,73" id="L_R1_R2_0" class="edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style=";" data-edge="true" data-et="edge" data-id="L_R1_R2_0" data-points="W3sieCI6MzMxLjg5MDYyNSwieSI6NzN9LHsieCI6MzY5LjM5MDYyNSwieSI6NzN9LHsieCI6NDA2Ljg5MDYyNSwieSI6NzN9XQ==" marker-end="url(#mermaid-1796154875473_flowchart-v2-pointEnd)"></path><path d="M693.281,73L699.531,73C705.781,73,718.281,73,730.115,73C741.948,73,753.115,73,758.698,73L764.281,73" id="L_R2_R3_0" class="edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style=";" data-edge="true" data-et="edge" data-id="L_R2_R3_0" data-points="W3sieCI6NjkzLjI4MTI1LCJ5Ijo3M30seyJ4Ijo3MzAuNzgxMjUsInkiOjczfSx7IngiOjc2OC4yODEyNSwieSI6NzN9XQ==" marker-end="url(#mermaid-1796154875473_flowchart-v2-pointEnd)"></path></g><g class="edgeLabels"><g class="edgeLabel"><g class="label" data-id="L_R1_R2_0" transform="translate(0, 0)"><foreignobject width="0" height="0">
+<div class="labelBkg" data-xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;">
+<span class="edgeLabel"></span>
+</div>
+</foreignobject></g></g><g class="edgeLabel"><g class="label" data-id="L_R2_R3_0" transform="translate(0, 0)"><foreignobject width="0" height="0">
+<div class="labelBkg" data-xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;">
+<span class="edgeLabel"></span>
+</div>
+</foreignobject></g></g></g><g class="nodes"><g class="node default" id="flowchart-R1-0" transform="translate(188.6953125, 73)"><rect class="basic label-container" style="" x="-143.1953125" y="-30" width="286.390625" height="60"></rect><g class="label" style="" transform="translate(-113.1953125, -15)"><rect></rect><foreignobject width="226.390625" height="30">
+<div data-xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 320px; text-align: center;">
 <span class="nodeLabel">
 <p>
-R / ggplot2<br>&amp; Quarto
+Row 1: id, sex, …, depth
 </p>
 </span>
 </div>
-</foreignobject></g></g><g class="node default" id="flowchart-DD-8" transform="translate(99.9921875, 169)"><rect class="basic label-container" style="" x="-82.9296875" y="-27" width="165.859375" height="54"></rect><g class="label" style="" transform="translate(-52.9296875, -12)"><rect></rect><foreignobject width="105.859375" height="24">
-<div data-xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;">
+</foreignobject></g></g><g class="node default" id="flowchart-R2-1" transform="translate(550.0859375, 73)"><rect class="basic label-container" style="" x="-143.1953125" y="-30" width="286.390625" height="60"></rect><g class="label" style="" transform="translate(-113.1953125, -15)"><rect></rect><foreignobject width="226.390625" height="30">
+<div data-xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 320px; text-align: center;">
 <span class="nodeLabel">
 <p>
-data-dict.yaml
+Row 2: id, sex, …, depth
+</p>
+</span>
+</div>
+</foreignobject></g></g><g class="node default" id="flowchart-R3-2" transform="translate(912.6171875, 73)"><rect class="basic label-container" style="" x="-144.3359375" y="-30" width="288.671875" height="60"></rect><g class="label" style="" transform="translate(-114.3359375, -15)"><rect></rect><foreignobject width="228.671875" height="30">
+<div data-xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 320px; text-align: center;">
+<span class="nodeLabel">
+<p>
+Row N: id, sex, …, depth
+</p>
+</span>
+</div>
+</foreignobject></g></g></g></g></g></g></g>
+</svg>
+</div>
+<p></p></figure><p></p>
+</div>
+</div>
+</div>
+<ul>
+<li><strong>Only needed columns:</strong> Only read columns in your <code>select()</code></li>
+<li><strong>Predicate filtering:</strong> Use <code>min</code>/<code>max</code> ranges to skip entire chunks that fail your <code>filter()</code></li>
+</ul>
+</section>
+<section id="comparing-csv-.rds-.rdata-and-parquet" class="slide level2">
+<h2>Comparing CSV, <code>.rds</code> / <code>.RData</code>, and Parquet</h2>
+<table class="caption-top">
+<colgroup>
+<col style="width: 25%">
+<col style="width: 25%">
+<col style="width: 25%">
+<col style="width: 25%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Feature</th>
+<th><code>.csv</code></th>
+<th><code>.rds</code> / <code>.RData</code></th>
+<th><code>.parquet</code></th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><strong>Disk footprint</strong></td>
+<td>Large (<code>286 MB</code>)</td>
+<td>Small (<code>14 MB</code>)</td>
+<td>Small (<code>16.5 MB</code>)</td>
+</tr>
+<tr class="even">
+<td><strong>Preserves column types</strong></td>
+<td>No (text guessing)</td>
+<td>Yes (R types)</td>
+<td>Yes (strict binary schema)</td>
+</tr>
+<tr class="odd">
+<td><strong>Read 3 of 23 columns</strong></td>
+<td>Partial (still scans lines)</td>
+<td>No (loads whole object)</td>
+<td><strong>Yes (reads only 3 chunks)</strong></td>
+</tr>
+<tr class="even">
+<td><strong>Skip unneeded rows on disk</strong></td>
+<td>No</td>
+<td>No</td>
+<td><strong>Yes (row-group stats)</strong></td>
+</tr>
+<tr class="odd">
+<td><strong>Works in Python / SQL / GCS</strong></td>
+<td>Yes</td>
+<td>No (R-only)</td>
+<td><strong>Yes (universal standard)</strong></td>
+</tr>
+</tbody>
+</table>
+<p>Parquet gives you the <strong>compact size and type safety of <code>.rds</code></strong> with the <strong>cross-language portability of <code>.csv</code></strong>—without loading the entire table into RAM.</p>
+</section>
+<section id="creating-reading-a-parquet-file-in-r" class="slide level2 smaller-code">
+<h2>Creating &amp; Reading a Parquet File in R</h2>
+<p>The <code>arrow</code> package gives R clean <code>write_parquet()</code> and <code>read_parquet()</code> functions that feel just like <code>readr</code>:</p>
+<div class="cell columns column-output-location">
+<div class="column">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb1"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb1-1"><a href="" aria-hidden="true" tabindex="-1"></a><span class="co"># 1. Read raw CSV once with explicit types</span></span>
+<span id="cb1-2"><a href="" aria-hidden="true" tabindex="-1"></a>one_seal <span class="ot">&lt;-</span> <span class="fu">read_csv</span>(</span>
+<span id="cb1-3"><a href="" aria-hidden="true" tabindex="-1"></a>  <span class="st">"data/raw/AleutianPv_DiveData4analysis.csv"</span>,</span>
+<span id="cb1-4"><a href="" aria-hidden="true" tabindex="-1"></a>  <span class="at">col_types =</span> <span class="fu">cols</span>(</span>
+<span id="cb1-5"><a href="" aria-hidden="true" tabindex="-1"></a>    <span class="at">dt =</span> <span class="st">"T"</span>,</span>
+<span id="cb1-6"><a href="" aria-hidden="true" tabindex="-1"></a>    <span class="at">timeline_start_dt =</span> <span class="st">"T"</span>,</span>
+<span id="cb1-7"><a href="" aria-hidden="true" tabindex="-1"></a>    <span class="at">depth_min =</span> <span class="st">"d"</span>,</span>
+<span id="cb1-8"><a href="" aria-hidden="true" tabindex="-1"></a>    <span class="at">depth_max =</span> <span class="st">"d"</span>,</span>
+<span id="cb1-9"><a href="" aria-hidden="true" tabindex="-1"></a>    <span class="at">duration_min =</span> <span class="st">"d"</span>,</span>
+<span id="cb1-10"><a href="" aria-hidden="true" tabindex="-1"></a>    <span class="at">duration_max =</span> <span class="st">"d"</span></span>
+<span id="cb1-11"><a href="" aria-hidden="true" tabindex="-1"></a>  ),</span>
+<span id="cb1-12"><a href="" aria-hidden="true" tabindex="-1"></a>  <span class="at">show_col_types =</span> <span class="cn">FALSE</span></span>
+<span id="cb1-13"><a href="" aria-hidden="true" tabindex="-1"></a>) <span class="sc">|&gt;</span></span>
+<span id="cb1-14"><a href="" aria-hidden="true" tabindex="-1"></a>  <span class="fu">filter</span>(deployid <span class="sc">==</span> <span class="st">"PV2014_2001_10A0193"</span>)</span>
+<span id="cb1-15"><a href="" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-16"><a href="" aria-hidden="true" tabindex="-1"></a><span class="co"># 2. Write compressed Parquet</span></span>
+<span id="cb1-17"><a href="" aria-hidden="true" tabindex="-1"></a>one_seal_pq <span class="ot">&lt;-</span> <span class="st">"data/parquet/one_seal.parquet"</span></span>
+<span id="cb1-18"><a href="" aria-hidden="true" tabindex="-1"></a><span class="fu">write_parquet</span>(one_seal, one_seal_pq)</span>
+<span id="cb1-19"><a href="" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-20"><a href="" aria-hidden="true" tabindex="-1"></a><span class="co"># 3. Read back ONLY needed columns (types intact!)</span></span>
+<span id="cb1-21"><a href="" aria-hidden="true" tabindex="-1"></a><span class="fu">read_parquet</span>(</span>
+<span id="cb1-22"><a href="" aria-hidden="true" tabindex="-1"></a>  one_seal_pq,</span>
+<span id="cb1-23"><a href="" aria-hidden="true" tabindex="-1"></a>  <span class="at">col_select =</span> <span class="fu">c</span>(deployid, dt_type, dt, depth_max)</span>
+<span id="cb1-24"><a href="" aria-hidden="true" tabindex="-1"></a>) <span class="sc">|&gt;</span></span>
+<span id="cb1-25"><a href="" aria-hidden="true" tabindex="-1"></a>  <span class="fu">filter</span>(dt_type <span class="sc">==</span> <span class="st">"dive_mid"</span>) <span class="sc">|&gt;</span></span>
+<span id="cb1-26"><a href="" aria-hidden="true" tabindex="-1"></a>  <span class="fu">head</span>(<span class="dv">5</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</div><div class="column">
+<div class="cell-output cell-output-stdout">
+<pre><code># A tibble: 5 × 4
+  deployid            dt_type  dt                  depth_max
+  &lt;chr&gt;               &lt;chr&gt;    &lt;dttm&gt;                  &lt;dbl&gt;
+1 PV2014_2001_10A0193 dive_mid 2014-09-03 02:48:47       6  
+2 PV2014_2001_10A0193 dive_mid 2014-09-03 03:02:24       5.5
+3 PV2014_2001_10A0193 dive_mid 2014-09-03 04:23:27       5.5
+4 PV2014_2001_10A0193 dive_mid 2014-09-03 05:33:54       4.5
+5 PV2014_2001_10A0193 dive_mid 2014-09-03 05:39:34       5  </code></pre>
+</div>
+</div></div>
+<div class="callout callout-warning callout-titled callout-style-default">
+<div class="callout-body">
+<div class="callout-title">
+<div class="callout-icon-container">
+<i class="callout-icon"></i>
+</div>
+<p><strong>Warning</strong></p>
+</div>
+<div class="callout-content">
+<p><strong>Why declare <code>col_types</code> on CSV import?</strong> Our CSV starts with <code>Argos</code> and <code>capture_location</code> rows where <code>depth_max</code> is <code>NA</code>, which can trick CSV type-guessers. Once written to Parquet, <code>TIMESTAMP</code> and <code>DOUBLE</code> types are locked in permanently.</p>
+</div>
+</div>
+</div>
+</section>
+<section id="viewing-exploring-parquet-in-positron" class="slide level2">
+<h2>Viewing &amp; Exploring Parquet in Positron</h2>
+<p><em>“If Parquet is binary, how do I eyeball my data without Notepad or Excel?”</em></p>
+<div class="columns">
+<div class="column" style="width:50%;">
+<h3 id="in-positron-zero-code">In Positron (Zero Code)</h3>
+<p>Click any <code>.parquet</code> file in Positron’s <strong>File Explorer</strong> to open it directly in the <strong>Data Explorer</strong>:</p>
+<ul>
+<li>Instant column types, missingness %, and histograms</li>
+<li>Interactive sorting and filtering across millions of rows</li>
+<li>Powered by DuckDB under the hood—fast and responsive even when huge</li>
+</ul>
+</div><div class="column smaller-code" style="width:50%;">
+<h3 id="in-r-zero-ram-schema-check">In R (Zero-RAM Schema Check)</h3>
+<p><code>arrow::open_dataset()</code> reads <em>only</em> the Parquet footer in milliseconds:</p>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb3"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb3-1"><a href="" aria-hidden="true" tabindex="-1"></a>ds <span class="ot">&lt;-</span> <span class="fu">open_dataset</span>(<span class="st">"data/parquet/aleutian_dives.parquet"</span>)</span>
+<span id="cb3-2"><a href="" aria-hidden="true" tabindex="-1"></a>tibble<span class="sc">::</span><span class="fu">tibble</span>(</span>
+<span id="cb3-3"><a href="" aria-hidden="true" tabindex="-1"></a>  <span class="at">column =</span> <span class="fu">names</span>(ds),</span>
+<span id="cb3-4"><a href="" aria-hidden="true" tabindex="-1"></a>  <span class="at">arrow_type =</span> <span class="fu">vapply</span>(</span>
+<span id="cb3-5"><a href="" aria-hidden="true" tabindex="-1"></a>    ds<span class="sc">$</span>schema<span class="sc">$</span>fields,</span>
+<span id="cb3-6"><a href="" aria-hidden="true" tabindex="-1"></a>    \(f) f<span class="sc">$</span>type<span class="sc">$</span><span class="fu">ToString</span>(),</span>
+<span id="cb3-7"><a href="" aria-hidden="true" tabindex="-1"></a>    <span class="fu">character</span>(<span class="dv">1</span>)</span>
+<span id="cb3-8"><a href="" aria-hidden="true" tabindex="-1"></a>  )</span>
+<span id="cb3-9"><a href="" aria-hidden="true" tabindex="-1"></a>) <span class="sc">|&gt;</span></span>
+<span id="cb3-10"><a href="" aria-hidden="true" tabindex="-1"></a>  <span class="fu">head</span>(<span class="dv">8</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code># A tibble: 8 × 2
+  column         arrow_type   
+  &lt;chr&gt;          &lt;chr&gt;        
+1 deployid       string       
+2 sex            string       
+3 age_class      string       
+4 tbl_name       string       
+5 tbl_identifier int64        
+6 dt_type        string       
+7 dt             timestamp[us]
+8 quality        string       </code></pre>
+</div>
+</div>
+</div></div>
+</section>
+<section id="partitioned-parquet-directories" class="slide level2 smaller-code">
+<h2>Partitioned Parquet Directories</h2>
+<p>When datasets span multiple surveys, years, or tags, <code>write_dataset()</code> splits Parquet into <strong>Hive-style folders</strong> (<code>column=value/</code>):</p>
+<div class="columns">
+<div class="column" style="width:56%;">
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb5"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb5-1"><a href="" aria-hidden="true" tabindex="-1"></a><span class="co"># Split automatically into one folder per tag</span></span>
+<span id="cb5-2"><a href="" aria-hidden="true" tabindex="-1"></a><span class="fu">open_dataset</span>(<span class="st">"data/parquet/aleutian_dives.parquet"</span>) <span class="sc">|&gt;</span></span>
+<span id="cb5-3"><a href="" aria-hidden="true" tabindex="-1"></a>  <span class="fu">write_dataset</span>(</span>
+<span id="cb5-4"><a href="" aria-hidden="true" tabindex="-1"></a>    <span class="at">path =</span> <span class="st">"data/parquet/dive_data_parquet"</span>,</span>
+<span id="cb5-5"><a href="" aria-hidden="true" tabindex="-1"></a>    <span class="at">format =</span> <span class="st">"parquet"</span>,</span>
+<span id="cb5-6"><a href="" aria-hidden="true" tabindex="-1"></a>    <span class="at">partitioning =</span> <span class="st">"deployid"</span></span>
+<span id="cb5-7"><a href="" aria-hidden="true" tabindex="-1"></a>  )</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</div>
+<ul>
+<li>Filtering <code>deployid == "PV2016_3001_16A0227"</code> touches <strong>1 folder</strong> and ignores the other 74</li>
+<li>Adding next year’s field season is just dropping new folders in place</li>
+</ul>
+</div><div class="column" style="width:44%;">
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb6"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb6-1"><a href="" aria-hidden="true" tabindex="-1"></a>parts <span class="ot">&lt;-</span> <span class="fu">list.files</span>(<span class="st">"data/parquet/dive_data_parquet"</span>)</span>
+<span id="cb6-2"><a href="" aria-hidden="true" tabindex="-1"></a><span class="fu">c</span>(</span>
+<span id="cb6-3"><a href="" aria-hidden="true" tabindex="-1"></a>  <span class="fu">head</span>(parts, <span class="dv">4</span>),</span>
+<span id="cb6-4"><a href="" aria-hidden="true" tabindex="-1"></a>  <span class="fu">sprintf</span>(<span class="st">"... (%d tag folders total)"</span>, <span class="fu">length</span>(parts))</span>
+<span id="cb6-5"><a href="" aria-hidden="true" tabindex="-1"></a>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>[1] "deployid=PV2014_2001_10A0193" "deployid=PV2014_2002_13A0249"
+[3] "deployid=PV2014_2003_14A0117" "deployid=PV2014_2005_10A0199"
+[5] "... (75 tag folders total)"  </code></pre>
+</div>
+</div>
+</div></div>
+<div class="callout callout-tip callout-titled callout-style-default">
+<div class="callout-body">
+<div class="callout-title">
+<div class="callout-icon-container">
+<i class="callout-icon"></i>
+</div>
+<p><strong>Tip</strong></p>
+</div>
+<div class="callout-content">
+<p>Partition by coarse columns you filter often (<code>year</code>, <code>survey</code>, <code>deployid</code>)—aiming for files in the ~10–500 MB range rather than thousands of tiny 5 KB files.</p>
+</div>
+</div>
+</div>
+</section>
+<section id="nested-parquet-in-r" class="slide level2 smaller-code">
+<h2>Nested Parquet in R</h2>
+<p>Biologger data is hierarchical: <strong>one seal deployment</strong> has thousands of dives. Parquet natively stores <code>tidyr::nest()</code> list-columns without repeating tag metadata on every row:</p>
+<div class="cell columns column-output-location">
+<div class="column">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb8"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb8-1"><a href="" aria-hidden="true" tabindex="-1"></a>nested_dives <span class="ot">&lt;-</span> <span class="fu">open_dataset</span>(</span>
+<span id="cb8-2"><a href="" aria-hidden="true" tabindex="-1"></a>  <span class="st">"data/parquet/dive_data_parquet"</span></span>
+<span id="cb8-3"><a href="" aria-hidden="true" tabindex="-1"></a>) <span class="sc">|&gt;</span></span>
+<span id="cb8-4"><a href="" aria-hidden="true" tabindex="-1"></a>  <span class="fu">filter</span>(</span>
+<span id="cb8-5"><a href="" aria-hidden="true" tabindex="-1"></a>    deployid <span class="sc">%in%</span></span>
+<span id="cb8-6"><a href="" aria-hidden="true" tabindex="-1"></a>      <span class="fu">c</span>(</span>
+<span id="cb8-7"><a href="" aria-hidden="true" tabindex="-1"></a>        <span class="st">"PV2014_2001_10A0193"</span>,</span>
+<span id="cb8-8"><a href="" aria-hidden="true" tabindex="-1"></a>        <span class="st">"PV2016_3001_16A0227"</span></span>
+<span id="cb8-9"><a href="" aria-hidden="true" tabindex="-1"></a>      ),</span>
+<span id="cb8-10"><a href="" aria-hidden="true" tabindex="-1"></a>    dt_type <span class="sc">==</span> <span class="st">"dive_mid"</span>,</span>
+<span id="cb8-11"><a href="" aria-hidden="true" tabindex="-1"></a>    qa_status <span class="sc">==</span> <span class="st">"include"</span></span>
+<span id="cb8-12"><a href="" aria-hidden="true" tabindex="-1"></a>  ) <span class="sc">|&gt;</span></span>
+<span id="cb8-13"><a href="" aria-hidden="true" tabindex="-1"></a>  <span class="fu">select</span>(deployid, sex, age_class, dt, depth_max) <span class="sc">|&gt;</span></span>
+<span id="cb8-14"><a href="" aria-hidden="true" tabindex="-1"></a>  <span class="fu">collect</span>() <span class="sc">|&gt;</span></span>
+<span id="cb8-15"><a href="" aria-hidden="true" tabindex="-1"></a>  <span class="fu">slice_min</span>(dt, <span class="at">n =</span> <span class="dv">2</span>, <span class="at">by =</span> deployid) <span class="sc">|&gt;</span></span>
+<span id="cb8-16"><a href="" aria-hidden="true" tabindex="-1"></a>  <span class="fu">nest</span>(<span class="at">dives =</span> <span class="fu">c</span>(dt, depth_max))</span>
+<span id="cb8-17"><a href="" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-18"><a href="" aria-hidden="true" tabindex="-1"></a>nested_pq <span class="ot">&lt;-</span> <span class="st">"data/parquet/aleutian_dives_nested.parquet"</span></span>
+<span id="cb8-19"><a href="" aria-hidden="true" tabindex="-1"></a><span class="fu">write_parquet</span>(nested_dives, nested_pq)</span>
+<span id="cb8-20"><a href="" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-21"><a href="" aria-hidden="true" tabindex="-1"></a><span class="co"># List-column survives round-trip on disk!</span></span>
+<span id="cb8-22"><a href="" aria-hidden="true" tabindex="-1"></a><span class="fu">read_parquet</span>(nested_pq)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</div><div class="column">
+<div class="cell-output cell-output-stdout">
+<pre><code># A tibble: 2 × 4
+  deployid            sex    age_class                                   dives
+  &lt;chr&gt;               &lt;chr&gt;  &lt;chr&gt;     &lt;list&lt;
+  tbl_df&lt;
+    dt       : datetime&gt;
+1 PV2014_2001_10A0193 Female Adult                                     [2 × 2]
+2 PV2016_3001_16A0227 Female Adult                                     [2 × 2]</code></pre>
+</div>
+</div></div>
+</section>
+<section id="spatial-data-in-parquet-geoparquet" class="slide level2 smaller-code">
+<h2>Spatial Data in Parquet (GeoParquet)</h2>
+<p>Aleutian deployments span across the <strong>180° antimeridian</strong>. Unlike CSV, <strong>GeoParquet</strong> (<code>sf</code> + <code>geoarrow</code>) preserves projected geometry and CRS (<strong>Alaska Albers <code>EPSG:3338</code></strong>) inside the file:</p>
+<div class="cell columns column-output-location">
+<div class="column">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb10"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb10-1"><a href="" aria-hidden="true" tabindex="-1"></a>captures_sf <span class="ot">&lt;-</span> <span class="fu">open_dataset</span>(</span>
+<span id="cb10-2"><a href="" aria-hidden="true" tabindex="-1"></a>  <span class="st">"data/parquet/dive_data_parquet"</span></span>
+<span id="cb10-3"><a href="" aria-hidden="true" tabindex="-1"></a>) <span class="sc">|&gt;</span></span>
+<span id="cb10-4"><a href="" aria-hidden="true" tabindex="-1"></a>  <span class="fu">filter</span>(</span>
+<span id="cb10-5"><a href="" aria-hidden="true" tabindex="-1"></a>    dt_type <span class="sc">==</span> <span class="st">"capture_location"</span>,</span>
+<span id="cb10-6"><a href="" aria-hidden="true" tabindex="-1"></a>    <span class="sc">!</span><span class="fu">is.na</span>(longitude),</span>
+<span id="cb10-7"><a href="" aria-hidden="true" tabindex="-1"></a>    <span class="sc">!</span><span class="fu">is.na</span>(latitude)</span>
+<span id="cb10-8"><a href="" aria-hidden="true" tabindex="-1"></a>  ) <span class="sc">|&gt;</span></span>
+<span id="cb10-9"><a href="" aria-hidden="true" tabindex="-1"></a>  <span class="fu">select</span>(deployid, sex, age_class, longitude, latitude) <span class="sc">|&gt;</span></span>
+<span id="cb10-10"><a href="" aria-hidden="true" tabindex="-1"></a>  <span class="fu">collect</span>() <span class="sc">|&gt;</span></span>
+<span id="cb10-11"><a href="" aria-hidden="true" tabindex="-1"></a>  <span class="fu">st_as_sf</span>(<span class="at">coords =</span> <span class="fu">c</span>(<span class="st">"longitude"</span>, <span class="st">"latitude"</span>), <span class="at">crs =</span> <span class="dv">4326</span>) <span class="sc">|&gt;</span></span>
+<span id="cb10-12"><a href="" aria-hidden="true" tabindex="-1"></a>  <span class="fu">st_transform</span>(<span class="dv">3338</span>)</span>
+<span id="cb10-13"><a href="" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb10-14"><a href="" aria-hidden="true" tabindex="-1"></a>geo_pq <span class="ot">&lt;-</span> <span class="st">"data/parquet/aleutian_captures_geo.parquet"</span></span>
+<span id="cb10-15"><a href="" aria-hidden="true" tabindex="-1"></a><span class="fu">as_arrow_table</span>(</span>
+<span id="cb10-16"><a href="" aria-hidden="true" tabindex="-1"></a>  <span class="fu">mutate</span>(</span>
+<span id="cb10-17"><a href="" aria-hidden="true" tabindex="-1"></a>    <span class="fu">st_drop_geometry</span>(captures_sf),</span>
+<span id="cb10-18"><a href="" aria-hidden="true" tabindex="-1"></a>    <span class="at">geom =</span> <span class="fu">as_geoarrow_vctr</span>(<span class="fu">st_geometry</span>(captures_sf))</span>
+<span id="cb10-19"><a href="" aria-hidden="true" tabindex="-1"></a>  )</span>
+<span id="cb10-20"><a href="" aria-hidden="true" tabindex="-1"></a>) <span class="sc">|&gt;</span></span>
+<span id="cb10-21"><a href="" aria-hidden="true" tabindex="-1"></a>  <span class="fu">write_parquet</span>(geo_pq)</span>
+<span id="cb10-22"><a href="" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb10-23"><a href="" aria-hidden="true" tabindex="-1"></a><span class="fu">read_parquet</span>(geo_pq, <span class="at">as_data_frame =</span> <span class="cn">FALSE</span>) <span class="sc">|&gt;</span></span>
+<span id="cb10-24"><a href="" aria-hidden="true" tabindex="-1"></a>  <span class="fu">st_as_sf</span>() <span class="sc">|&gt;</span></span>
+<span id="cb10-25"><a href="" aria-hidden="true" tabindex="-1"></a>  <span class="fu">select</span>(deployid, sex, geom) <span class="sc">|&gt;</span></span>
+<span id="cb10-26"><a href="" aria-hidden="true" tabindex="-1"></a>  <span class="fu">head</span>(<span class="dv">4</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</div><div class="column">
+<div class="cell-output cell-output-stdout">
+<pre><code>Simple feature collection with 4 features and 2 fields
+Geometry type: POINT
+Dimension:     XY
+Bounding box:  xmin: -1531141 ymin: 474568.7 xmax: -1531141 ymax: 474568.7
+Projected CRS: NAD83 / Alaska Albers
+             deployid    sex                      geom
+1 PV2014_2001_10A0193 Female POINT (-1531141 474568.7)
+2 PV2014_2003_14A0117 Female POINT (-1531141 474568.7)
+3 PV2014_2002_13A0249 Female POINT (-1531141 474568.7)
+4 PV2014_2005_10A0199 Female POINT (-1531141 474568.7)</code></pre>
+</div>
+</div></div>
+</section></section>
+<section>
+<section id="part-2-duckdb" class="title-slide slide level1" data-background-color="#003366">
+<h1>Part 2: DuckDB</h1>
+<p>An embedded analytical database engine inside R – with a name that’s fun!</p>
+</section>
+<section id="where-duckdb-came-from-how-it-compares" class="slide level2">
+<h2>Where DuckDB Came From &amp; How It Compares</h2>
+<p>Created in <strong>2019</strong> by Hannes Mühleisen and Mark Raasveldt at CWI (Netherlands) as <strong>“SQLite for analytics”</strong>—running directly inside your R session with zero server setup.</p>
+<table class="caption-top">
+<colgroup>
+<col style="width: 25%">
+<col style="width: 25%">
+<col style="width: 25%">
+<col style="width: 25%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>System</th>
+<th>Architecture</th>
+<th>Optimized For</th>
+<th>Role at NMFS</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><strong>PostgreSQL</strong></td>
+<td>Client-server (OLTP)</td>
+<td>Multi-user writes, permissions</td>
+<td>Authoritative program databases</td>
+</tr>
+<tr class="even">
+<td><strong>Oracle</strong></td>
+<td>Enterprise server</td>
+<td>Agency compliance, catch/survey records</td>
+<td>Institutional source of truth</td>
+</tr>
+<tr class="odd">
+<td><strong>DuckDB</strong></td>
+<td><strong>Embedded, columnar (OLAP)</strong></td>
+<td><strong>Fast analytical scans &amp; joins</strong></td>
+<td><strong>Your R project’s local/cloud engine</strong></td>
+</tr>
+</tbody>
+</table>
+</section>
+<section id="installing-duckdb-querying-parquet-directly" class="slide level2 smaller-code">
+<h2>Installing DuckDB &amp; Querying Parquet Directly</h2>
+<p>No database server, port, or IT ticket—<code>duckdb</code> installs like any CRAN package:</p>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb12"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb12-1"><a href="" aria-hidden="true" tabindex="-1"></a><span class="fu">install.packages</span>(<span class="st">"duckdb"</span>) <span class="co"># or install via Positron's Packages pane</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</div>
+<p>Point DuckDB directly at our <strong>75 partitioned Parquet files</strong>—no <code>CREATE TABLE</code> or import step needed:</p>
+<div class="cell columns column-output-location">
+<div class="column">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb13"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb13-1"><a href="" aria-hidden="true" tabindex="-1"></a>con <span class="ot">&lt;-</span> <span class="fu">dbConnect</span>(<span class="fu">duckdb</span>())</span>
+<span id="cb13-2"><a href="" aria-hidden="true" tabindex="-1"></a>part_glob <span class="ot">&lt;-</span> <span class="st">"data/parquet/dive_data_parquet/**/*.parquet"</span></span>
+<span id="cb13-3"><a href="" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb13-4"><a href="" aria-hidden="true" tabindex="-1"></a><span class="fu">dbGetQuery</span>(</span>
+<span id="cb13-5"><a href="" aria-hidden="true" tabindex="-1"></a>  con,</span>
+<span id="cb13-6"><a href="" aria-hidden="true" tabindex="-1"></a>  <span class="fu">sprintf</span>(</span>
+<span id="cb13-7"><a href="" aria-hidden="true" tabindex="-1"></a>    <span class="st">"</span></span>
+<span id="cb13-8"><a href="" aria-hidden="true" tabindex="-1"></a><span class="st">  SELECT</span></span>
+<span id="cb13-9"><a href="" aria-hidden="true" tabindex="-1"></a><span class="st">    sex, age_class,</span></span>
+<span id="cb13-10"><a href="" aria-hidden="true" tabindex="-1"></a><span class="st">    COUNT(DISTINCT deployid) AS n_tags,</span></span>
+<span id="cb13-11"><a href="" aria-hidden="true" tabindex="-1"></a><span class="st">    COUNT(*) AS n_dives,</span></span>
+<span id="cb13-12"><a href="" aria-hidden="true" tabindex="-1"></a><span class="st">    ROUND(MEDIAN(depth_max), 1) AS med_depth_m</span></span>
+<span id="cb13-13"><a href="" aria-hidden="true" tabindex="-1"></a><span class="st">  FROM read_parquet('%s', hive_partitioning = true)</span></span>
+<span id="cb13-14"><a href="" aria-hidden="true" tabindex="-1"></a><span class="st">  WHERE dt_type = 'dive_mid'</span></span>
+<span id="cb13-15"><a href="" aria-hidden="true" tabindex="-1"></a><span class="st">    AND qa_status = 'include'</span></span>
+<span id="cb13-16"><a href="" aria-hidden="true" tabindex="-1"></a><span class="st">  GROUP BY sex, age_class</span></span>
+<span id="cb13-17"><a href="" aria-hidden="true" tabindex="-1"></a><span class="st">  ORDER BY sex, age_class</span></span>
+<span id="cb13-18"><a href="" aria-hidden="true" tabindex="-1"></a><span class="st">"</span>,</span>
+<span id="cb13-19"><a href="" aria-hidden="true" tabindex="-1"></a>    part_glob</span>
+<span id="cb13-20"><a href="" aria-hidden="true" tabindex="-1"></a>  )</span>
+<span id="cb13-21"><a href="" aria-hidden="true" tabindex="-1"></a>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</div><div class="column">
+<div class="cell-output cell-output-stdout">
+<pre><code>     sex     age_class n_tags n_dives med_depth_m
+1 Female         Adult     21  153845        19.5
+2 Female      Subadult     14  141622        48.0
+3 Female Young of year      7   21820        45.0
+4   Male         Adult     15  108071        39.0
+5   Male      Subadult     13   81417        58.5
+6   Male Young of year      5   25928        76.5</code></pre>
+</div>
+</div></div>
+</section>
+<section id="keep-your-tidyverse-duckdb-dbplyr" class="slide level2 smaller-code">
+<h2>Keep Your Tidyverse: DuckDB + <code>dbplyr</code></h2>
+<p>Prefer <code>dplyr</code> over SQL? Wrap <code>read_parquet()</code> with <code>tbl(con, ...)</code>—<code>dbplyr</code> translates your R verbs into lazy DuckDB SQL and only pulls rows into R when you call <code>collect()</code>:</p>
+<div class="cell columns column-output-location">
+<div class="column">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb15"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb15-1"><a href="" aria-hidden="true" tabindex="-1"></a>dives_tbl <span class="ot">&lt;-</span> <span class="fu">tbl</span>(</span>
+<span id="cb15-2"><a href="" aria-hidden="true" tabindex="-1"></a>  con,</span>
+<span id="cb15-3"><a href="" aria-hidden="true" tabindex="-1"></a>  <span class="fu">sql</span>(<span class="fu">sprintf</span>(</span>
+<span id="cb15-4"><a href="" aria-hidden="true" tabindex="-1"></a>    <span class="st">"SELECT * FROM read_parquet('%s',</span></span>
+<span id="cb15-5"><a href="" aria-hidden="true" tabindex="-1"></a><span class="st">       hive_partitioning = true)"</span>,</span>
+<span id="cb15-6"><a href="" aria-hidden="true" tabindex="-1"></a>    part_glob</span>
+<span id="cb15-7"><a href="" aria-hidden="true" tabindex="-1"></a>  ))</span>
+<span id="cb15-8"><a href="" aria-hidden="true" tabindex="-1"></a>)</span>
+<span id="cb15-9"><a href="" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-10"><a href="" aria-hidden="true" tabindex="-1"></a><span class="co"># Lazy pipeline: zero dive rows pulled into R!</span></span>
+<span id="cb15-11"><a href="" aria-hidden="true" tabindex="-1"></a>deep_tags <span class="ot">&lt;-</span> dives_tbl <span class="sc">|&gt;</span></span>
+<span id="cb15-12"><a href="" aria-hidden="true" tabindex="-1"></a>  <span class="fu">filter</span>(</span>
+<span id="cb15-13"><a href="" aria-hidden="true" tabindex="-1"></a>    dt_type <span class="sc">==</span> <span class="st">"dive_mid"</span>,</span>
+<span id="cb15-14"><a href="" aria-hidden="true" tabindex="-1"></a>    qa_status <span class="sc">==</span> <span class="st">"include"</span></span>
+<span id="cb15-15"><a href="" aria-hidden="true" tabindex="-1"></a>  ) <span class="sc">|&gt;</span></span>
+<span id="cb15-16"><a href="" aria-hidden="true" tabindex="-1"></a>  <span class="fu">summarise</span>(</span>
+<span id="cb15-17"><a href="" aria-hidden="true" tabindex="-1"></a>    <span class="at">n_dives =</span> <span class="fu">n</span>(),</span>
+<span id="cb15-18"><a href="" aria-hidden="true" tabindex="-1"></a>    <span class="at">p95_depth_m =</span> <span class="fu">quantile</span>(depth_max, <span class="fl">0.95</span>, <span class="at">na.rm =</span> <span class="cn">TRUE</span>),</span>
+<span id="cb15-19"><a href="" aria-hidden="true" tabindex="-1"></a>    <span class="at">.by =</span> <span class="fu">c</span>(deployid, sex, age_class)</span>
+<span id="cb15-20"><a href="" aria-hidden="true" tabindex="-1"></a>  ) <span class="sc">|&gt;</span></span>
+<span id="cb15-21"><a href="" aria-hidden="true" tabindex="-1"></a>  <span class="fu">slice_max</span>(p95_depth_m, <span class="at">n =</span> <span class="dv">5</span>)</span>
+<span id="cb15-22"><a href="" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-23"><a href="" aria-hidden="true" tabindex="-1"></a><span class="co"># Inspect generated SQL, or collect() to a tibble</span></span>
+<span id="cb15-24"><a href="" aria-hidden="true" tabindex="-1"></a><span class="fu">collect</span>(deep_tags)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</div><div class="column">
+<div class="cell-output cell-output-stdout">
+<pre><code># A tibble: 6 × 5
+  deployid            sex    age_class n_dives p95_depth_m
+  &lt;chr&gt;               &lt;chr&gt;  &lt;chr&gt;       &lt;dbl&gt;       &lt;dbl&gt;
+1 PV2015_1026_14A0834 Male   Adult       10160        222.
+2 PV2016_3007_16A0235 Male   Adult         285        186.
+3 PV2016_3017_16A0229 Male   Subadult     1745        166.
+4 PV2015_1002_06A1348 Male   Adult        7154        154.
+5 PV2014_2019_10A0191 Male   Subadult    21466        146.
+6 PV2015_1004_14A0838 Female Subadult     7819        146.</code></pre>
+</div>
+</div></div>
+<div class="callout callout-tip callout-titled callout-style-default">
+<div class="callout-body">
+<div class="callout-title">
+<div class="callout-icon-container">
+<i class="callout-icon"></i>
+</div>
+<p><strong>Tip</strong></p>
+</div>
+<div class="callout-content">
+<p>Use <strong><code>dbplyr</code></strong> for everyday filtering, summaries, and reusable R functions; drop into <strong>SQL</strong> when you want DuckDB specialties and advanced SQL Analysis.</p>
+</div>
+</div>
+</div>
+</section>
+<section id="bonus-superpower-stream-csv-rightarrow-parquet" class="slide level2">
+<h2>Bonus Superpower: Stream CSV <span class="math inline">\(\rightarrow\)</span> Parquet</h2>
+<p>What if a raw CSV (<code>10+ GB</code>) is too big to load into R with <code>read_csv()</code>? DuckDB streams CSV straight to partitioned Parquet on disk without touching R memory:</p>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb17"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb17-1"><a href="" aria-hidden="true" tabindex="-1"></a><span class="fu">dbExecute</span>(</span>
+<span id="cb17-2"><a href="" aria-hidden="true" tabindex="-1"></a>  con,</span>
+<span id="cb17-3"><a href="" aria-hidden="true" tabindex="-1"></a>  <span class="st">"</span></span>
+<span id="cb17-4"><a href="" aria-hidden="true" tabindex="-1"></a><span class="st">  COPY (</span></span>
+<span id="cb17-5"><a href="" aria-hidden="true" tabindex="-1"></a><span class="st">    SELECT * FROM read_csv_auto(</span></span>
+<span id="cb17-6"><a href="" aria-hidden="true" tabindex="-1"></a><span class="st">      'data/raw/AleutianPv_DiveData4analysis.csv',</span></span>
+<span id="cb17-7"><a href="" aria-hidden="true" tabindex="-1"></a><span class="st">      nullstr = 'NA',</span></span>
+<span id="cb17-8"><a href="" aria-hidden="true" tabindex="-1"></a><span class="st">      types = {</span></span>
+<span id="cb17-9"><a href="" aria-hidden="true" tabindex="-1"></a><span class="st">        'dt': 'TIMESTAMP', 'timeline_start_dt': 'TIMESTAMP',</span></span>
+<span id="cb17-10"><a href="" aria-hidden="true" tabindex="-1"></a><span class="st">        'depth_min': 'DOUBLE', 'depth_max': 'DOUBLE',</span></span>
+<span id="cb17-11"><a href="" aria-hidden="true" tabindex="-1"></a><span class="st">        'duration_min': 'DOUBLE', 'duration_max': 'DOUBLE'</span></span>
+<span id="cb17-12"><a href="" aria-hidden="true" tabindex="-1"></a><span class="st">      }</span></span>
+<span id="cb17-13"><a href="" aria-hidden="true" tabindex="-1"></a><span class="st">    )</span></span>
+<span id="cb17-14"><a href="" aria-hidden="true" tabindex="-1"></a><span class="st">  ) TO 'data/parquet/dive_data_parquet' (</span></span>
+<span id="cb17-15"><a href="" aria-hidden="true" tabindex="-1"></a><span class="st">    FORMAT PARQUET, PARTITION_BY (deployid), COMPRESSION ZSTD, OVERWRITE_OR_IGNORE</span></span>
+<span id="cb17-16"><a href="" aria-hidden="true" tabindex="-1"></a><span class="st">  );</span></span>
+<span id="cb17-17"><a href="" aria-hidden="true" tabindex="-1"></a><span class="st">"</span></span>
+<span id="cb17-18"><a href="" aria-hidden="true" tabindex="-1"></a>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</div>
+</section>
+<section id="benchmark-1.75m-rows-across-formats" class="slide level2 smaller-code">
+<h2>Benchmark: 1.75M Rows Across Formats</h2>
+<p>Task: Filter <code>1,749,363</code> records to <code>532,703</code> QA-valid dive midpoints and compute mean <code>depth_max</code> by <code>sex</code> and <code>age_class</code>:</p>
+<div class="columns">
+<div class="column" style="width:44%;">
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb18"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb18-1"><a href="" aria-hidden="true" tabindex="-1"></a>csv_p <span class="ot">&lt;-</span> <span class="st">"data/raw/AleutianPv_DiveData4analysis.csv"</span></span>
+<span id="cb18-2"><a href="" aria-hidden="true" tabindex="-1"></a>rds_p <span class="ot">&lt;-</span> <span class="st">"data/raw/AleutianPv_DiveData4analysis.rds"</span></span>
+<span id="cb18-3"><a href="" aria-hidden="true" tabindex="-1"></a>pq_p <span class="ot">&lt;-</span> <span class="st">"data/parquet/aleutian_dives.parquet"</span></span>
+<span id="cb18-4"><a href="" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb18-5"><a href="" aria-hidden="true" tabindex="-1"></a>summarize_fn <span class="ot">&lt;-</span> <span class="cf">function</span>(x) {</span>
+<span id="cb18-6"><a href="" aria-hidden="true" tabindex="-1"></a>  x <span class="sc">|&gt;</span></span>
+<span id="cb18-7"><a href="" aria-hidden="true" tabindex="-1"></a>    <span class="fu">filter</span>(dt_type <span class="sc">==</span> <span class="st">"dive_mid"</span>, qa_status <span class="sc">==</span> <span class="st">"include"</span>) <span class="sc">|&gt;</span></span>
+<span id="cb18-8"><a href="" aria-hidden="true" tabindex="-1"></a>    <span class="fu">summarise</span>(</span>
+<span id="cb18-9"><a href="" aria-hidden="true" tabindex="-1"></a>      <span class="at">m =</span> <span class="fu">mean</span>(depth_max, <span class="at">na.rm =</span> <span class="cn">TRUE</span>),</span>
+<span id="cb18-10"><a href="" aria-hidden="true" tabindex="-1"></a>      <span class="at">.by =</span> <span class="fu">c</span>(sex, age_class)</span>
+<span id="cb18-11"><a href="" aria-hidden="true" tabindex="-1"></a>    )</span>
+<span id="cb18-12"><a href="" aria-hidden="true" tabindex="-1"></a>}</span>
+<span id="cb18-13"><a href="" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb18-14"><a href="" aria-hidden="true" tabindex="-1"></a>t_csv <span class="ot">&lt;-</span> <span class="fu">system.time</span>(</span>
+<span id="cb18-15"><a href="" aria-hidden="true" tabindex="-1"></a>  <span class="fu">read_csv</span>(</span>
+<span id="cb18-16"><a href="" aria-hidden="true" tabindex="-1"></a>    csv_p,</span>
+<span id="cb18-17"><a href="" aria-hidden="true" tabindex="-1"></a>    <span class="at">show_col_types =</span> <span class="cn">FALSE</span>,</span>
+<span id="cb18-18"><a href="" aria-hidden="true" tabindex="-1"></a>    <span class="at">col_select =</span> <span class="fu">c</span>(sex, age_class, dt_type, qa_status, depth_max)</span>
+<span id="cb18-19"><a href="" aria-hidden="true" tabindex="-1"></a>  ) <span class="sc">|&gt;</span></span>
+<span id="cb18-20"><a href="" aria-hidden="true" tabindex="-1"></a>    <span class="fu">summarize_fn</span>()</span>
+<span id="cb18-21"><a href="" aria-hidden="true" tabindex="-1"></a>)[[<span class="st">"elapsed"</span>]]</span>
+<span id="cb18-22"><a href="" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb18-23"><a href="" aria-hidden="true" tabindex="-1"></a>t_rds <span class="ot">&lt;-</span> <span class="fu">system.time</span>(</span>
+<span id="cb18-24"><a href="" aria-hidden="true" tabindex="-1"></a>  <span class="fu">readRDS</span>(rds_p) <span class="sc">|&gt;</span> <span class="fu">summarize_fn</span>()</span>
+<span id="cb18-25"><a href="" aria-hidden="true" tabindex="-1"></a>)[[<span class="st">"elapsed"</span>]]</span>
+<span id="cb18-26"><a href="" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb18-27"><a href="" aria-hidden="true" tabindex="-1"></a>t_arr <span class="ot">&lt;-</span> <span class="fu">system.time</span>(</span>
+<span id="cb18-28"><a href="" aria-hidden="true" tabindex="-1"></a>  <span class="fu">open_dataset</span>(pq_p) <span class="sc">|&gt;</span> <span class="fu">summarize_fn</span>() <span class="sc">|&gt;</span> <span class="fu">collect</span>()</span>
+<span id="cb18-29"><a href="" aria-hidden="true" tabindex="-1"></a>)[[<span class="st">"elapsed"</span>]]</span>
+<span id="cb18-30"><a href="" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb18-31"><a href="" aria-hidden="true" tabindex="-1"></a>t_dck <span class="ot">&lt;-</span> <span class="fu">system.time</span>(</span>
+<span id="cb18-32"><a href="" aria-hidden="true" tabindex="-1"></a>  <span class="fu">tbl</span>(con, <span class="fu">sprintf</span>(<span class="st">"read_parquet('%s')"</span>, pq_p)) <span class="sc">|&gt;</span></span>
+<span id="cb18-33"><a href="" aria-hidden="true" tabindex="-1"></a>    <span class="fu">summarize_fn</span>() <span class="sc">|&gt;</span></span>
+<span id="cb18-34"><a href="" aria-hidden="true" tabindex="-1"></a>    <span class="fu">collect</span>()</span>
+<span id="cb18-35"><a href="" aria-hidden="true" tabindex="-1"></a>)[[<span class="st">"elapsed"</span>]]</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</div>
+</div><div class="column" style="width:56%;">
+<div class="cell">
+<div class="cell-output-display">
+<div>
+<figure>
+<p><img data-src="index_files/figure-revealjs/plot-benchmark-1.png" width="1080"></p>
+</figure>
+</div>
+</div>
+</div>
+</div></div>
+</section>
+<section id="aggregate-in-duckdb-plot-in-ggplot2" class="slide level2 smaller-code">
+<h2>Aggregate in DuckDB, Plot in <code>ggplot2</code></h2>
+<p>Summarize <strong>532,703 dives</strong> inside DuckDB, <code>collect()</code> just <strong>75 rows</strong> into R, and visualize ontogenetic dive capacity in <code>ggplot2</code>:</p>
+<div class="cell columns column-output-location">
+<div class="column">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb19"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb19-1"><a href="" aria-hidden="true" tabindex="-1"></a>dives_tbl <span class="sc">|&gt;</span></span>
+<span id="cb19-2"><a href="" aria-hidden="true" tabindex="-1"></a>  <span class="fu">filter</span>(</span>
+<span id="cb19-3"><a href="" aria-hidden="true" tabindex="-1"></a>    dt_type <span class="sc">==</span> <span class="st">"dive_mid"</span>,</span>
+<span id="cb19-4"><a href="" aria-hidden="true" tabindex="-1"></a>    qa_status <span class="sc">==</span> <span class="st">"include"</span></span>
+<span id="cb19-5"><a href="" aria-hidden="true" tabindex="-1"></a>  ) <span class="sc">|&gt;</span></span>
+<span id="cb19-6"><a href="" aria-hidden="true" tabindex="-1"></a>  <span class="fu">summarise</span>(</span>
+<span id="cb19-7"><a href="" aria-hidden="true" tabindex="-1"></a>    <span class="at">n_dives =</span> <span class="fu">n</span>(),</span>
+<span id="cb19-8"><a href="" aria-hidden="true" tabindex="-1"></a>    <span class="at">med_depth_m =</span> <span class="fu">median</span>(depth_max, <span class="at">na.rm =</span> <span class="cn">TRUE</span>),</span>
+<span id="cb19-9"><a href="" aria-hidden="true" tabindex="-1"></a>    <span class="at">med_dur_min =</span> <span class="fu">median</span>(duration_max, <span class="at">na.rm =</span> <span class="cn">TRUE</span>) <span class="sc">/</span> <span class="dv">60</span>,</span>
+<span id="cb19-10"><a href="" aria-hidden="true" tabindex="-1"></a>    <span class="at">.by =</span> <span class="fu">c</span>(deployid, sex, age_class)</span>
+<span id="cb19-11"><a href="" aria-hidden="true" tabindex="-1"></a>  ) <span class="sc">|&gt;</span></span>
+<span id="cb19-12"><a href="" aria-hidden="true" tabindex="-1"></a>  <span class="fu">collect</span>() <span class="sc">|&gt;</span></span>
+<span id="cb19-13"><a href="" aria-hidden="true" tabindex="-1"></a>  <span class="fu">mutate</span>(</span>
+<span id="cb19-14"><a href="" aria-hidden="true" tabindex="-1"></a>    <span class="at">age_class =</span> <span class="fu">factor</span>(</span>
+<span id="cb19-15"><a href="" aria-hidden="true" tabindex="-1"></a>      age_class,</span>
+<span id="cb19-16"><a href="" aria-hidden="true" tabindex="-1"></a>      <span class="fu">c</span>(<span class="st">"Young of year"</span>, <span class="st">"Subadult"</span>, <span class="st">"Adult"</span>)</span>
+<span id="cb19-17"><a href="" aria-hidden="true" tabindex="-1"></a>    )</span>
+<span id="cb19-18"><a href="" aria-hidden="true" tabindex="-1"></a>  ) <span class="sc">|&gt;</span></span>
+<span id="cb19-19"><a href="" aria-hidden="true" tabindex="-1"></a>  <span class="fu">ggplot</span>(<span class="fu">aes</span>(</span>
+<span id="cb19-20"><a href="" aria-hidden="true" tabindex="-1"></a>    <span class="at">x =</span> med_depth_m,</span>
+<span id="cb19-21"><a href="" aria-hidden="true" tabindex="-1"></a>    <span class="at">y =</span> med_dur_min,</span>
+<span id="cb19-22"><a href="" aria-hidden="true" tabindex="-1"></a>    <span class="at">color =</span> sex,</span>
+<span id="cb19-23"><a href="" aria-hidden="true" tabindex="-1"></a>    <span class="at">size =</span> n_dives</span>
+<span id="cb19-24"><a href="" aria-hidden="true" tabindex="-1"></a>  )) <span class="sc">+</span></span>
+<span id="cb19-25"><a href="" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_point</span>(<span class="at">alpha =</span> <span class="fl">0.78</span>) <span class="sc">+</span></span>
+<span id="cb19-26"><a href="" aria-hidden="true" tabindex="-1"></a>  <span class="fu">facet_wrap</span>(<span class="sc">~</span>age_class) <span class="sc">+</span></span>
+<span id="cb19-27"><a href="" aria-hidden="true" tabindex="-1"></a>  <span class="fu">scale_color_manual</span>(</span>
+<span id="cb19-28"><a href="" aria-hidden="true" tabindex="-1"></a>    <span class="at">values =</span> <span class="fu">c</span>(<span class="st">"Female"</span> <span class="ot">=</span> <span class="st">"#006699"</span>, <span class="st">"Male"</span> <span class="ot">=</span> <span class="st">"#D55E00"</span>)</span>
+<span id="cb19-29"><a href="" aria-hidden="true" tabindex="-1"></a>  ) <span class="sc">+</span></span>
+<span id="cb19-30"><a href="" aria-hidden="true" tabindex="-1"></a>  <span class="fu">scale_size_continuous</span>(</span>
+<span id="cb19-31"><a href="" aria-hidden="true" tabindex="-1"></a>    <span class="at">breaks =</span> <span class="fu">c</span>(<span class="dv">5000</span>, <span class="dv">15000</span>, <span class="dv">25000</span>),</span>
+<span id="cb19-32"><a href="" aria-hidden="true" tabindex="-1"></a>    <span class="at">labels =</span> <span class="fu">c</span>(<span class="st">"5k"</span>, <span class="st">"15k"</span>, <span class="st">"25k"</span>)</span>
+<span id="cb19-33"><a href="" aria-hidden="true" tabindex="-1"></a>  ) <span class="sc">+</span></span>
+<span id="cb19-34"><a href="" aria-hidden="true" tabindex="-1"></a>  <span class="fu">labs</span>(</span>
+<span id="cb19-35"><a href="" aria-hidden="true" tabindex="-1"></a>    <span class="at">x =</span> <span class="st">"Per-tag median max depth (m)"</span>,</span>
+<span id="cb19-36"><a href="" aria-hidden="true" tabindex="-1"></a>    <span class="at">y =</span> <span class="st">"Per-tag median duration (min)"</span>,</span>
+<span id="cb19-37"><a href="" aria-hidden="true" tabindex="-1"></a>    <span class="at">color =</span> <span class="st">"Sex"</span>,</span>
+<span id="cb19-38"><a href="" aria-hidden="true" tabindex="-1"></a>    <span class="at">size =</span> <span class="st">"Valid dives"</span>,</span>
+<span id="cb19-39"><a href="" aria-hidden="true" tabindex="-1"></a>    <span class="at">title =</span> <span class="st">"Harbor Seal Dive Depth vs. Duration"</span>,</span>
+<span id="cb19-40"><a href="" aria-hidden="true" tabindex="-1"></a>    <span class="at">subtitle =</span> <span class="st">"75 tags summarized from 532,703 dives"</span></span>
+<span id="cb19-41"><a href="" aria-hidden="true" tabindex="-1"></a>  ) <span class="sc">+</span></span>
+<span id="cb19-42"><a href="" aria-hidden="true" tabindex="-1"></a>  <span class="fu">theme_minimal</span>(<span class="at">base_size =</span> <span class="fl">12.5</span>) <span class="sc">+</span></span>
+<span id="cb19-43"><a href="" aria-hidden="true" tabindex="-1"></a>  <span class="fu">theme</span>(</span>
+<span id="cb19-44"><a href="" aria-hidden="true" tabindex="-1"></a>    <span class="at">plot.title.position =</span> <span class="st">"plot"</span>,</span>
+<span id="cb19-45"><a href="" aria-hidden="true" tabindex="-1"></a>    <span class="at">legend.position =</span> <span class="st">"bottom"</span>,</span>
+<span id="cb19-46"><a href="" aria-hidden="true" tabindex="-1"></a>    <span class="at">panel.grid.minor =</span> <span class="fu">element_blank</span>(),</span>
+<span id="cb19-47"><a href="" aria-hidden="true" tabindex="-1"></a>    <span class="at">strip.text =</span> <span class="fu">element_text</span>(<span class="at">face =</span> <span class="st">"bold"</span>)</span>
+<span id="cb19-48"><a href="" aria-hidden="true" tabindex="-1"></a>  )</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</div><div class="column">
+<div class="cell-output-display">
+<div>
+<figure>
+<p><img data-src="index_files/figure-revealjs/plot-dive-profiles-1.png" width="1020"></p>
+</figure>
+</div>
+</div>
+</div></div>
+</section>
+<section id="spatial-sql-in-duckdb" class="slide level2">
+<h2>Spatial SQL in DuckDB</h2>
+<p>DuckDB’s <code>spatial</code> extension brings PostGIS-style geometry functions (<code>ST_Point</code>, <code>ST_Transform</code>, <code>ST_Intersects</code>, <code>ST_Distance</code>) directly to GeoParquet files:</p>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb20"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb20-1"><a href="" aria-hidden="true" tabindex="-1"></a><span class="fu">dbExecute</span>(con, <span class="st">"INSTALL spatial; LOAD spatial;"</span>)</span>
+<span id="cb20-2"><a href="" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb20-3"><a href="" aria-hidden="true" tabindex="-1"></a><span class="co"># Filter Alaska Albers (EPSG:3338) capture points by bounding box in SQL</span></span>
+<span id="cb20-4"><a href="" aria-hidden="true" tabindex="-1"></a><span class="fu">dbGetQuery</span>(</span>
+<span id="cb20-5"><a href="" aria-hidden="true" tabindex="-1"></a>  con,</span>
+<span id="cb20-6"><a href="" aria-hidden="true" tabindex="-1"></a>  <span class="st">"</span></span>
+<span id="cb20-7"><a href="" aria-hidden="true" tabindex="-1"></a><span class="st">  SELECT sex, age_class, COUNT(*) AS n_captures</span></span>
+<span id="cb20-8"><a href="" aria-hidden="true" tabindex="-1"></a><span class="st">  FROM read_parquet('data/parquet/aleutian_captures_geo.parquet')</span></span>
+<span id="cb20-9"><a href="" aria-hidden="true" tabindex="-1"></a><span class="st">  WHERE ST_Intersects(geom, ST_MakeEnvelope(-1800000, 400000, -1000000, 900000))</span></span>
+<span id="cb20-10"><a href="" aria-hidden="true" tabindex="-1"></a><span class="st">  GROUP BY sex, age_class</span></span>
+<span id="cb20-11"><a href="" aria-hidden="true" tabindex="-1"></a><span class="st">"</span></span>
+<span id="cb20-12"><a href="" aria-hidden="true" tabindex="-1"></a>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</div>
+<div class="callout callout-note callout-titled callout-style-default">
+<div class="callout-body">
+<div class="callout-title">
+<div class="callout-icon-container">
+<i class="callout-icon"></i>
+</div>
+<p><strong>Note</strong></p>
+</div>
+<div class="callout-content">
+<p><strong>Rule of thumb:</strong> Use DuckDB <code>spatial</code> to filter millions of telemetry fixes or run polygon joins out-of-core; pull the filtered subset into <strong><code>sf</code></strong> / <strong><code>terra</code></strong> for projections, rasters, and cartography.</p>
+</div>
+</div>
+</div>
+</section></section>
+<section>
+<section id="part-3-real-world-nmfs-workflows" class="title-slide slide level1" data-background-color="#003366">
+<h1>Part 3: Real-World NMFS Workflows</h1>
+<p>Enterprise databases, Google Cloud (<code>gs://</code>), documentation &amp; AI agents</p>
+</section>
+<section id="all-my-data-is-in-oracle-or-postgresqldo-i-need-this" class="slide level2">
+<h2>“All My Data Is in Oracle or PostgreSQL—Do I Need This?”</h2>
+<p><strong>Yes—as a fast, reproducible project cache rather than a replacement.</strong></p>
+<div class="cell" data-layout-align="default">
+<div class="cell-output-display">
+<div>
+<p></p><figure class=""><p></p>
+<div>
+<svg id="mermaid-figure-2" width="1104" xmlns="http://www.w3.org/2000/svg" xlink="http://www.w3.org/1999/xlink" class="flowchart" style="; display: block; margin: auto auto auto auto" viewbox="0 0 1345.375 106" role="graphics-document document" aria-roledescription="flowchart-v2" height="144">
+<style>#mermaid-figure-2{font-family:"trebuchet ms",verdana,arial,sans-serif;font-size:20px;fill:#000000;}@keyframes edge-animation-frame{from{stroke-dashoffset:0;}}@keyframes dash{to{stroke-dashoffset:0;}}#mermaid-figure-2 .edge-animation-slow{stroke-dasharray:9,5!important;stroke-dashoffset:900;animation:dash 50s linear infinite;stroke-linecap:round;}#mermaid-figure-2 .edge-animation-fast{stroke-dasharray:9,5!important;stroke-dashoffset:900;animation:dash 20s linear infinite;stroke-linecap:round;}#mermaid-figure-2 .error-icon{fill:#552222;}#mermaid-figure-2 .error-text{fill:#552222;stroke:#552222;}#mermaid-figure-2 .edge-thickness-normal{stroke-width:1px;}#mermaid-figure-2 .edge-thickness-thick{stroke-width:3.5px;}#mermaid-figure-2 .edge-pattern-solid{stroke-dasharray:0;}#mermaid-figure-2 .edge-thickness-invisible{stroke-width:0;fill:none;}#mermaid-figure-2 .edge-pattern-dashed{stroke-dasharray:3;}#mermaid-figure-2 .edge-pattern-dotted{stroke-dasharray:2;}#mermaid-figure-2 .marker{fill:#666;stroke:#666;}#mermaid-figure-2 .marker.cross{stroke:#666;}#mermaid-figure-2 svg{font-family:"trebuchet ms",verdana,arial,sans-serif;font-size:20px;}#mermaid-figure-2 p{margin:0;}#mermaid-figure-2 .label{font-family:"trebuchet ms",verdana,arial,sans-serif;color:#000000;}#mermaid-figure-2 .cluster-label text{fill:#333;}#mermaid-figure-2 .cluster-label span{color:#333;}#mermaid-figure-2 .cluster-label span p{background-color:transparent;}#mermaid-figure-2 .label text,#mermaid-figure-2 span{fill:#000000;color:#000000;}#mermaid-figure-2 .node rect,#mermaid-figure-2 .node circle,#mermaid-figure-2 .node ellipse,#mermaid-figure-2 .node polygon,#mermaid-figure-2 .node path{fill:#eee;stroke:#999;stroke-width:1px;}#mermaid-figure-2 .rough-node .label text,#mermaid-figure-2 .node .label text,#mermaid-figure-2 .image-shape .label,#mermaid-figure-2 .icon-shape .label{text-anchor:middle;}#mermaid-figure-2 .node .katex path{fill:#000;stroke:#000;stroke-width:1px;}#mermaid-figure-2 .rough-node .label,#mermaid-figure-2 .node .label,#mermaid-figure-2 .image-shape .label,#mermaid-figure-2 .icon-shape .label{text-align:center;}#mermaid-figure-2 .node.clickable{cursor:pointer;}#mermaid-figure-2 .root .anchor path{fill:#666!important;stroke-width:0;stroke:#666;}#mermaid-figure-2 .arrowheadPath{fill:#333333;}#mermaid-figure-2 .edgePath .path{stroke:#666;stroke-width:2.0px;}#mermaid-figure-2 .flowchart-link{stroke:#666;fill:none;}#mermaid-figure-2 .edgeLabel{background-color:white;text-align:center;}#mermaid-figure-2 .edgeLabel p{background-color:white;}#mermaid-figure-2 .edgeLabel rect{opacity:0.5;background-color:white;fill:white;}#mermaid-figure-2 .labelBkg{background-color:rgba(255, 255, 255, 0.5);}#mermaid-figure-2 .cluster rect{fill:hsl(0, 0%, 98.9215686275%);stroke:#707070;stroke-width:1px;}#mermaid-figure-2 .cluster text{fill:#333;}#mermaid-figure-2 .cluster span{color:#333;}#mermaid-figure-2 div.mermaidTooltip{position:absolute;text-align:center;max-width:200px;padding:2px;font-family:"trebuchet ms",verdana,arial,sans-serif;font-size:12px;background:hsl(-160, 0%, 93.3333333333%);border:1px solid #707070;border-radius:2px;pointer-events:none;z-index:100;}#mermaid-figure-2 .flowchartTitleText{text-anchor:middle;font-size:18px;fill:#000000;}#mermaid-figure-2 rect.text{fill:none;stroke-width:0;}#mermaid-figure-2 .icon-shape,#mermaid-figure-2 .image-shape{background-color:white;text-align:center;}#mermaid-figure-2 .icon-shape p,#mermaid-figure-2 .image-shape p{background-color:white;padding:2px;}#mermaid-figure-2 .icon-shape rect,#mermaid-figure-2 .image-shape rect{opacity:0.5;background-color:white;fill:white;}#mermaid-figure-2 .label-icon{display:inline-block;height:1em;overflow:visible;vertical-align:-0.125em;}#mermaid-figure-2 .node .label-icon path{fill:currentColor;stroke:revert;stroke-width:revert;}#mermaid-figure-2 :root{--mermaid-font-family:"trebuchet ms",verdana,arial,sans-serif;}</style>
+<g><marker id="mermaid-1796154875359_flowchart-v2-pointEnd" class="marker flowchart-v2" viewbox="0 0 10 10" refx="5" refy="5" markerunits="userSpaceOnUse" markerwidth="8" markerheight="8" orient="auto"><path d="M 0 0 L 10 5 L 0 10 z" class="arrowMarkerPath" style="stroke-width: 1; stroke-dasharray: 1, 0;"></path></marker><marker id="mermaid-1796154875359_flowchart-v2-pointStart" class="marker flowchart-v2" viewbox="0 0 10 10" refx="4.5" refy="5" markerunits="userSpaceOnUse" markerwidth="8" markerheight="8" orient="auto"><path d="M 0 5 L 10 10 L 10 0 z" class="arrowMarkerPath" style="stroke-width: 1; stroke-dasharray: 1, 0;"></path></marker><marker id="mermaid-1796154875359_flowchart-v2-circleEnd" class="marker flowchart-v2" viewbox="0 0 10 10" refx="11" refy="5" markerunits="userSpaceOnUse" markerwidth="11" markerheight="11" orient="auto"><circle cx="5" cy="5" r="5" class="arrowMarkerPath" style="stroke-width: 1; stroke-dasharray: 1, 0;"></circle></marker><marker id="mermaid-1796154875359_flowchart-v2-circleStart" class="marker flowchart-v2" viewbox="0 0 10 10" refx="-1" refy="5" markerunits="userSpaceOnUse" markerwidth="11" markerheight="11" orient="auto"><circle cx="5" cy="5" r="5" class="arrowMarkerPath" style="stroke-width: 1; stroke-dasharray: 1, 0;"></circle></marker><marker id="mermaid-1796154875359_flowchart-v2-crossEnd" class="marker cross flowchart-v2" viewbox="0 0 11 11" refx="12" refy="5.2" markerunits="userSpaceOnUse" markerwidth="11" markerheight="11" orient="auto"><path d="M 1,1 l 9,9 M 10,1 l -9,9" class="arrowMarkerPath" style="stroke-width: 2; stroke-dasharray: 1, 0;"></path></marker><marker id="mermaid-1796154875359_flowchart-v2-crossStart" class="marker cross flowchart-v2" viewbox="0 0 11 11" refx="-1" refy="5.2" markerunits="userSpaceOnUse" markerwidth="11" markerheight="11" orient="auto"><path d="M 1,1 l 9,9 M 10,1 l -9,9" class="arrowMarkerPath" style="stroke-width: 2; stroke-dasharray: 1, 0;"></path></marker><g class="root"><g class="clusters"></g><g class="edgePaths"><path d="M343.938,53L362.768,53C381.599,53,419.26,53,456.255,53C493.25,53,529.578,53,547.742,53L565.906,53" id="L_DB_PQ_0" class="edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style=";" data-edge="true" data-et="edge" data-id="L_DB_PQ_0" data-points="W3sieCI6MzQzLjkzNzUsInkiOjUzfSx7IngiOjQ1Ni45MjE4NzUsInkiOjUzfSx7IngiOjU2OS45MDYyNSwieSI6NTN9XQ==" marker-end="url(#mermaid-1796154875359_flowchart-v2-pointEnd)"></path><path d="M826.594,53L847.427,53C868.26,53,909.927,53,950.927,53C991.927,53,1032.26,53,1052.427,53L1072.594,53" id="L_PQ_DUCK_0" class="edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style=";" data-edge="true" data-et="edge" data-id="L_PQ_DUCK_0" data-points="W3sieCI6ODI2LjU5Mzc1LCJ5Ijo1M30seyJ4Ijo5NTEuNTkzNzUsInkiOjUzfSx7IngiOjEwNzYuNTkzNzUsInkiOjUzfV0=" marker-end="url(#mermaid-1796154875359_flowchart-v2-pointEnd)"></path></g><g class="edgeLabels"><g class="edgeLabel" transform="translate(456.921875, 53)"><g class="label" data-id="L_DB_PQ_0" transform="translate(-87.984375, -30)"><foreignobject width="175.96875" height="60">
+<div class="labelBkg" data-xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;">
+<span class="edgeLabel">1. Scoped R extract<br>(run on refresh)</span>
+</div>
+</foreignobject></g></g><g class="edgeLabel" transform="translate(951.59375, 53)"><g class="label" data-id="L_PQ_DUCK_0" transform="translate(-100, -45)"><foreignobject width="200" height="90">
+<div class="labelBkg" data-xmlns="http://www.w3.org/1999/xhtml" style="display: table; white-space: break-spaces; line-height: 1.5; max-width: 200px; text-align: center; width: 200px;">
+<span class="edgeLabel">2. Sub-second queries<br>(offline &amp; zero DB load)</span>
+</div>
+</foreignobject></g></g></g><g class="nodes"><g class="node default" id="flowchart-DB-0" transform="translate(175.96875, 53)"><rect class="basic label-container" style="" x="-167.96875" y="-45" width="335.9375" height="90"></rect><g class="label" style="" transform="translate(-137.96875, -30)"><rect></rect><foreignobject width="275.9375" height="60">
+<div data-xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 320px; text-align: center;">
+<span class="nodeLabel">
+<p>
+Oracle / PostgreSQL<br>(Authoritative Source of Truth)
+</p>
+</span>
+</div>
+</foreignobject></g></g><g class="node default" id="flowchart-PQ-1" transform="translate(698.25, 53)"><rect class="basic label-container" style="" x="-128.34375" y="-45" width="256.6875" height="90"></rect><g class="label" style="" transform="translate(-98.34375, -30)"><rect></rect><foreignobject width="196.6875" height="60">
+<div data-xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 320px; text-align: center;">
+<span class="nodeLabel">
+<p>
+Local or GCS Parquet<br>(Immutable Snapshot)
+</p>
+</span>
+</div>
+</foreignobject></g></g><g class="node default" id="flowchart-DUCK-3" transform="translate(1206.984375, 53)"><rect class="basic label-container" style="" x="-130.390625" y="-45" width="260.78125" height="90"></rect><g class="label" style="" transform="translate(-100.390625, -30)"><rect></rect><foreignobject width="200.78125" height="60">
+<div data-xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 320px; text-align: center;">
+<span class="nodeLabel">
+<p>
+DuckDB + R<br>(EDA, Quarto, targets)
 </p>
 </span>
 </div>
@@ -366,673 +1172,134 @@ data-dict.yaml
 </div>
 </div>
 </div>
-</section>
-<section id="our-running-example-aleutian-harbor-seal-dives" class="slide level2">
-<h2>Our Running Example: Aleutian Harbor Seal Dives</h2>
-<p>Real NMFS Alaska biologger telemetry from <code>akhs-aleutian-dive</code> (<strong>75 harbor seal tags</strong>, Aleutian Islands, 2014–2017):</p>
-<div class="columns">
-<div class="column" style="width:52%;">
-<ul>
-<li><strong>1,749,363 total rows</strong> (23 columns)</li>
-<li><strong>532,715 dives</strong> (<code>dive_start</code>, <code>dive_mid</code>, <code>dive_end</code>)</li>
-<li><strong>151k Argos &amp; FastGPS fixes</strong>, capture/release points, and hourly haulout records</li>
-</ul>
-</div><div class="column" style="width:48%;">
-<p>Stored locally in gitignored <code>data/</code> three ways:</p>
-<ul>
-<li><code>data/raw/AleutianPv_DiveData4analysis.csv</code> (<strong>286 MB</strong>)</li>
-<li><code>data/raw/AleutianPv_DiveData4analysis.rds</code> (<strong>14 MB</strong>)</li>
-<li><code>data/parquet/aleutian_dives.parquet</code> (<strong>16 MB</strong>) &amp; <code>dive_data_parquet/</code> (75 <code>deployid=.../</code> partitions)</li>
-</ul>
-</div></div>
-</section>
-<section>
-<section id="part-1-apache-parquet" class="title-slide slide level1" data-background-color="#003366">
-<h1>Part 1: Apache Parquet</h1>
-
-</section>
-<section id="where-parquet-came-from" class="slide level2">
-<h2>Where Parquet Came From</h2>
-<ul>
-<li><strong>2013:</strong> Developed by Twitter and Cloudera, inspired by Google’s <em>Dremel</em> paper on nested columnar storage</li>
-<li><strong>Design goal:</strong> An open, language-neutral format built for <em>analytical</em> reads (scan 4 columns across millions of rows) rather than row-by-row editing</li>
-<li>Now the standard storage layer across R (<code>arrow</code>, <code>nanoparquet</code>), Python (<code>polars</code>, <code>pandas</code>, <code>pyarrow</code>), DuckDB, Spark, and BigQuery</li>
-</ul>
-</section>
-<section id="why-columnar-storage-changes-everything" class="slide level2">
-<h2>Why Columnar Storage Changes Everything</h2>
-<p>Row-oriented formats (CSV, SQLite) store record 1, then record 2, then record 3. <strong>Parquet</strong> groups rows into chunks (<em>row groups</em>) and stores each column contiguously.</p>
-<ul>
-<li><strong>Column projection:</strong> Read only the columns your query touches</li>
-<li><strong>Predicate pushdown:</strong> Skip entire row groups using stored <code>min</code>/<code>max</code> statistics</li>
-<li><strong>Better compression:</strong> Similar values sit next to each other (dictionary + RLE + Zstd)</li>
-<li><strong>Strict types:</strong> Dates, timestamps, doubles, lists, and structs stay intact</li>
-</ul>
-</section>
-<section id="benchmark-csv-vs.-.rds-vs.-parquet-duckdb" class="slide level2 smaller-code">
-<h2>Benchmark: CSV vs.&nbsp;<code>.rds</code> vs.&nbsp;Parquet + DuckDB</h2>
-<p>Mean <code>depth_max</code> by <code>sex</code> and <code>age_class</code> across QA-valid dive midpoints (<strong>1.75M rows</strong>):</p>
 <div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb1"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb1-1"><a href="" aria-hidden="true" tabindex="-1"></a>csv_path <span class="ot">&lt;-</span> <span class="st">"data/raw/AleutianPv_DiveData4analysis.csv"</span></span>
-<span id="cb1-2"><a href="" aria-hidden="true" tabindex="-1"></a>rds_path <span class="ot">&lt;-</span> <span class="st">"data/raw/AleutianPv_DiveData4analysis.rds"</span></span>
-<span id="cb1-3"><a href="" aria-hidden="true" tabindex="-1"></a>pq_path  <span class="ot">&lt;-</span> <span class="st">"data/parquet/aleutian_dives.parquet"</span></span>
-<span id="cb1-4"><a href="" aria-hidden="true" tabindex="-1"></a>sizes_mb <span class="ot">&lt;-</span> <span class="fu">round</span>(<span class="fu">file.size</span>(<span class="fu">c</span>(csv_path, rds_path, pq_path)) <span class="sc">/</span> <span class="dv">1024</span><span class="sc">^</span><span class="dv">2</span>, <span class="dv">2</span>)</span>
-<span id="cb1-5"><a href="" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb1-6"><a href="" aria-hidden="true" tabindex="-1"></a>summarise_dives <span class="ot">&lt;-</span> <span class="cf">function</span>(x) {</span>
-<span id="cb1-7"><a href="" aria-hidden="true" tabindex="-1"></a>  x <span class="sc">|&gt;</span></span>
-<span id="cb1-8"><a href="" aria-hidden="true" tabindex="-1"></a>    <span class="fu">filter</span>(dt_type <span class="sc">==</span> <span class="st">"dive_mid"</span>, qa_status <span class="sc">==</span> <span class="st">"include"</span>) <span class="sc">|&gt;</span></span>
-<span id="cb1-9"><a href="" aria-hidden="true" tabindex="-1"></a>    <span class="fu">summarise</span>(<span class="at">mean_depth =</span> <span class="fu">mean</span>(depth_max, <span class="at">na.rm =</span> <span class="cn">TRUE</span>), <span class="at">.by =</span> <span class="fu">c</span>(sex, age_class))</span>
-<span id="cb1-10"><a href="" aria-hidden="true" tabindex="-1"></a>}</span>
-<span id="cb1-11"><a href="" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb1-12"><a href="" aria-hidden="true" tabindex="-1"></a>t_csv <span class="ot">&lt;-</span> <span class="fu">system.time</span>(</span>
-<span id="cb1-13"><a href="" aria-hidden="true" tabindex="-1"></a>  readr<span class="sc">::</span><span class="fu">read_csv</span>(</span>
-<span id="cb1-14"><a href="" aria-hidden="true" tabindex="-1"></a>    csv_path, <span class="at">col_select =</span> <span class="fu">c</span>(sex, age_class, dt_type, qa_status, depth_max),</span>
-<span id="cb1-15"><a href="" aria-hidden="true" tabindex="-1"></a>    <span class="at">show_col_types =</span> <span class="cn">FALSE</span></span>
-<span id="cb1-16"><a href="" aria-hidden="true" tabindex="-1"></a>  ) <span class="sc">|&gt;</span> <span class="fu">summarise_dives</span>()</span>
-<span id="cb1-17"><a href="" aria-hidden="true" tabindex="-1"></a>)[[<span class="st">"elapsed"</span>]]</span>
-<span id="cb1-18"><a href="" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb1-19"><a href="" aria-hidden="true" tabindex="-1"></a>t_rds <span class="ot">&lt;-</span> <span class="fu">system.time</span>(<span class="fu">readRDS</span>(rds_path) <span class="sc">|&gt;</span> <span class="fu">summarise_dives</span>())[[<span class="st">"elapsed"</span>]]</span>
-<span id="cb1-20"><a href="" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb1-21"><a href="" aria-hidden="true" tabindex="-1"></a>con <span class="ot">&lt;-</span> <span class="fu">dbConnect</span>(<span class="fu">duckdb</span>())</span>
-<span id="cb1-22"><a href="" aria-hidden="true" tabindex="-1"></a>t_duck <span class="ot">&lt;-</span> <span class="fu">system.time</span>(</span>
-<span id="cb1-23"><a href="" aria-hidden="true" tabindex="-1"></a>  <span class="fu">tbl</span>(con, <span class="fu">sprintf</span>(<span class="st">"read_parquet('%s')"</span>, pq_path)) <span class="sc">|&gt;</span> <span class="fu">summarise_dives</span>() <span class="sc">|&gt;</span> <span class="fu">collect</span>()</span>
-<span id="cb1-24"><a href="" aria-hidden="true" tabindex="-1"></a>)[[<span class="st">"elapsed"</span>]]</span>
-<span id="cb1-25"><a href="" aria-hidden="true" tabindex="-1"></a><span class="fu">dbDisconnect</span>(con, <span class="at">shutdown =</span> <span class="cn">TRUE</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb21"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb21-1"><a href="" aria-hidden="true" tabindex="-1"></a>snapshot_project_data <span class="ot">&lt;-</span> <span class="cf">function</span>(</span>
+<span id="cb21-2"><a href="" aria-hidden="true" tabindex="-1"></a>  pg_con,</span>
+<span id="cb21-3"><a href="" aria-hidden="true" tabindex="-1"></a>  <span class="at">out_dir =</span> here<span class="sc">::</span><span class="fu">here</span>(<span class="st">"data"</span>, <span class="st">"parquet"</span>, <span class="st">"dive_data_parquet"</span>)</span>
+<span id="cb21-4"><a href="" aria-hidden="true" tabindex="-1"></a>) {</span>
+<span id="cb21-5"><a href="" aria-hidden="true" tabindex="-1"></a>  <span class="fu">tbl</span>(pg_con, <span class="st">"pv_behavior_qa"</span>) <span class="sc">|&gt;</span></span>
+<span id="cb21-6"><a href="" aria-hidden="true" tabindex="-1"></a>    <span class="fu">filter</span>(project <span class="sc">==</span> <span class="st">"AleutianPv"</span>) <span class="sc">|&gt;</span></span>
+<span id="cb21-7"><a href="" aria-hidden="true" tabindex="-1"></a>    <span class="fu">collect</span>() <span class="sc">|&gt;</span></span>
+<span id="cb21-8"><a href="" aria-hidden="true" tabindex="-1"></a>    arrow<span class="sc">::</span><span class="fu">write_dataset</span>(</span>
+<span id="cb21-9"><a href="" aria-hidden="true" tabindex="-1"></a>      out_dir,</span>
+<span id="cb21-10"><a href="" aria-hidden="true" tabindex="-1"></a>      <span class="at">format =</span> <span class="st">"parquet"</span>,</span>
+<span id="cb21-11"><a href="" aria-hidden="true" tabindex="-1"></a>      <span class="at">partitioning =</span> <span class="st">"deployid"</span>,</span>
+<span id="cb21-12"><a href="" aria-hidden="true" tabindex="-1"></a>      <span class="at">compression =</span> <span class="st">"zstd"</span></span>
+<span id="cb21-13"><a href="" aria-hidden="true" tabindex="-1"></a>    )</span>
+<span id="cb21-14"><a href="" aria-hidden="true" tabindex="-1"></a>}</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </div>
 </section>
-<section id="benchmark-results-1.75m-rows-75-tags" class="slide level2">
-<h2>Benchmark Results (1.75M Rows, 75 Tags)</h2>
+<section id="local-to-google-cloud-gs-without-rewriting-code" class="slide level2 smaller-code">
+<h2>Local to Google Cloud (<code>gs://</code>) Without Rewriting Code</h2>
+<p>With DuckDB’s <code>httpfs</code> extension, switching from local disk to <strong>Google Cloud Storage</strong> only changes the path—predicate pushdown fetches <em>only</em> needed byte ranges over HTTPS:</p>
 <div class="cell">
-<div class="cell-output-display">
-<table class="caption-top">
-<colgroup>
-<col style="width: 26%">
-<col style="width: 10%">
-<col style="width: 16%">
-<col style="width: 16%">
-<col style="width: 30%">
-</colgroup>
-<thead>
-<tr class="header">
-<th style="text-align: left;">Format</th>
-<th style="text-align: right;">Size (MB)</th>
-<th style="text-align: right;">Query Time (s)</th>
-<th style="text-align: left;">Cross-Language</th>
-<th style="text-align: left;">Reads Only Needed Cols/Rows</th>
-</tr>
-</thead>
-<tbody>
-<tr class="odd">
-<td style="text-align: left;">CSV (readr)</td>
-<td style="text-align: right;">285.52</td>
-<td style="text-align: right;">0.881</td>
-<td style="text-align: left;">Yes (untyped)</td>
-<td style="text-align: left;">Partial (cols)</td>
-</tr>
-<tr class="even">
-<td style="text-align: left;">RDS (gzip)</td>
-<td style="text-align: right;">14.08</td>
-<td style="text-align: right;">2.429</td>
-<td style="text-align: left;">No (R only)</td>
-<td style="text-align: left;">No (full RAM)</td>
-</tr>
-<tr class="odd">
-<td style="text-align: left;">Parquet (zstd) + DuckDB</td>
-<td style="text-align: right;">16.49</td>
-<td style="text-align: right;">0.044</td>
-<td style="text-align: left;">Yes (typed)</td>
-<td style="text-align: left;">Yes (cols + row groups)</td>
-</tr>
-</tbody>
-</table>
-</div>
-</div>
-<div class="callout callout-tip callout-titled callout-style-default">
-<div class="callout-body">
-<div class="callout-title">
-<div class="callout-icon-container">
-<i class="callout-icon"></i>
-</div>
-<p><strong>Tip</strong></p>
-</div>
-<div class="callout-content">
-<p><code>RDS</code> shrinks the 286 MB CSV to ~14 MB, but forces R to deserialize all 1.75M rows and 23 columns into memory. Parquet + DuckDB matches that tiny footprint while scanning only 5 columns and qualifying row groups in milliseconds.</p>
-</div>
-</div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb22"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb22-1"><a href="" aria-hidden="true" tabindex="-1"></a><span class="fu">dbExecute</span>(con, <span class="st">"INSTALL httpfs; LOAD httpfs;"</span>)</span>
+<span id="cb22-2"><a href="" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb22-3"><a href="" aria-hidden="true" tabindex="-1"></a><span class="co"># Option A: GCP Application Default Credentials (ADC) / Workbench Workload Identity</span></span>
+<span id="cb22-4"><a href="" aria-hidden="true" tabindex="-1"></a><span class="fu">dbExecute</span>(con, <span class="st">"CREATE SECRET gcs_adc (TYPE GCS, PROVIDER CREDENTIAL_CHAIN);"</span>)</span>
+<span id="cb22-5"><a href="" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb22-6"><a href="" aria-hidden="true" tabindex="-1"></a><span class="co"># Option B: GCS interoperability HMAC / HKEY keys (via env vars — never hardcoded!)</span></span>
+<span id="cb22-7"><a href="" aria-hidden="true" tabindex="-1"></a><span class="fu">dbExecute</span>(</span>
+<span id="cb22-8"><a href="" aria-hidden="true" tabindex="-1"></a>  con,</span>
+<span id="cb22-9"><a href="" aria-hidden="true" tabindex="-1"></a>  <span class="fu">sprintf</span>(</span>
+<span id="cb22-10"><a href="" aria-hidden="true" tabindex="-1"></a>    <span class="st">"CREATE SECRET gcs_hmac (TYPE GCS, KEY_ID '%s', SECRET '%s');"</span>,</span>
+<span id="cb22-11"><a href="" aria-hidden="true" tabindex="-1"></a>    <span class="fu">Sys.getenv</span>(<span class="st">"GCS_HMAC_KEY"</span>),</span>
+<span id="cb22-12"><a href="" aria-hidden="true" tabindex="-1"></a>    <span class="fu">Sys.getenv</span>(<span class="st">"GCS_HMAC_SECRET"</span>)</span>
+<span id="cb22-13"><a href="" aria-hidden="true" tabindex="-1"></a>  )</span>
+<span id="cb22-14"><a href="" aria-hidden="true" tabindex="-1"></a>)</span>
+<span id="cb22-15"><a href="" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb22-16"><a href="" aria-hidden="true" tabindex="-1"></a><span class="co"># Exact same dplyr pipeline, now streaming only 2016 partitions from GCS:</span></span>
+<span id="cb22-17"><a href="" aria-hidden="true" tabindex="-1"></a>gcs_uri <span class="ot">&lt;-</span> <span class="st">"gs://nmfs-ak-telemetry/aleutian-pv/deployid=PV2016_*/*.parquet"</span></span>
+<span id="cb22-18"><a href="" aria-hidden="true" tabindex="-1"></a><span class="fu">tbl</span>(</span>
+<span id="cb22-19"><a href="" aria-hidden="true" tabindex="-1"></a>  con,</span>
+<span id="cb22-20"><a href="" aria-hidden="true" tabindex="-1"></a>  <span class="fu">sql</span>(<span class="fu">sprintf</span>(</span>
+<span id="cb22-21"><a href="" aria-hidden="true" tabindex="-1"></a>    <span class="st">"SELECT * FROM read_parquet('%s', hive_partitioning = true)"</span>,</span>
+<span id="cb22-22"><a href="" aria-hidden="true" tabindex="-1"></a>    gcs_uri</span>
+<span id="cb22-23"><a href="" aria-hidden="true" tabindex="-1"></a>  ))</span>
+<span id="cb22-24"><a href="" aria-hidden="true" tabindex="-1"></a>) <span class="sc">|&gt;</span></span>
+<span id="cb22-25"><a href="" aria-hidden="true" tabindex="-1"></a>  <span class="fu">filter</span>(dt_type <span class="sc">==</span> <span class="st">"dive_mid"</span>, qa_status <span class="sc">==</span> <span class="st">"include"</span>) <span class="sc">|&gt;</span></span>
+<span id="cb22-26"><a href="" aria-hidden="true" tabindex="-1"></a>  <span class="fu">summarise</span>(</span>
+<span id="cb22-27"><a href="" aria-hidden="true" tabindex="-1"></a>    <span class="at">med_depth_m =</span> <span class="fu">median</span>(depth_max, <span class="at">na.rm =</span> <span class="cn">TRUE</span>),</span>
+<span id="cb22-28"><a href="" aria-hidden="true" tabindex="-1"></a>    <span class="at">.by =</span> <span class="fu">c</span>(sex, age_class)</span>
+<span id="cb22-29"><a href="" aria-hidden="true" tabindex="-1"></a>  ) <span class="sc">|&gt;</span></span>
+<span id="cb22-30"><a href="" aria-hidden="true" tabindex="-1"></a>  <span class="fu">collect</span>()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </div>
 </section>
-<section id="creating-partitioned-parquet-with-strict-types" class="slide level2">
-<h2>Creating Partitioned Parquet with Strict Types</h2>
-<p>Convert a large CSV straight to <strong>Hive-partitioned</strong> Parquet out-of-core in DuckDB (or use <code>arrow::write_parquet()</code> / <code>arrow::write_dataset()</code> from an R data frame):</p>
+<section id="documenting-parquet-with-posits-data-dict" class="slide level2">
+<h2>Documenting Parquet with Posit’s <code>data-dict</code></h2>
+<p>Parquet stores machine types (<code>DOUBLE</code>, <code>TIMESTAMP</code>), <em>not</em> scientific meaning (that <code>dt</code> is UTC, <code>depth_max</code> is meters, or what QA codes mean). Posit’s <strong><code>data-dict</code></strong> pairs a human- and machine-readable <code>data-dict.yaml</code> with Parquet:</p>
 <div class="columns">
 <div class="column" style="width:60%;">
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb2"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb2-1"><a href="" aria-hidden="true" tabindex="-1"></a><span class="fu">dbExecute</span>(con, <span class="st">"</span></span>
-<span id="cb2-2"><a href="" aria-hidden="true" tabindex="-1"></a><span class="st">  COPY (</span></span>
-<span id="cb2-3"><a href="" aria-hidden="true" tabindex="-1"></a><span class="st">    SELECT * FROM read_csv_auto(</span></span>
-<span id="cb2-4"><a href="" aria-hidden="true" tabindex="-1"></a><span class="st">      'data/raw/AleutianPv_DiveData4analysis.csv',</span></span>
-<span id="cb2-5"><a href="" aria-hidden="true" tabindex="-1"></a><span class="st">      nullstr = 'NA',</span></span>
-<span id="cb2-6"><a href="" aria-hidden="true" tabindex="-1"></a><span class="st">      types = {</span></span>
-<span id="cb2-7"><a href="" aria-hidden="true" tabindex="-1"></a><span class="st">        'dt': 'TIMESTAMP',</span></span>
-<span id="cb2-8"><a href="" aria-hidden="true" tabindex="-1"></a><span class="st">        'timeline_start_dt': 'TIMESTAMP',</span></span>
-<span id="cb2-9"><a href="" aria-hidden="true" tabindex="-1"></a><span class="st">        'depth_min': 'DOUBLE', 'depth_max': 'DOUBLE',</span></span>
-<span id="cb2-10"><a href="" aria-hidden="true" tabindex="-1"></a><span class="st">        'duration_min': 'DOUBLE', 'duration_max': 'DOUBLE'</span></span>
-<span id="cb2-11"><a href="" aria-hidden="true" tabindex="-1"></a><span class="st">      }</span></span>
-<span id="cb2-12"><a href="" aria-hidden="true" tabindex="-1"></a><span class="st">    )</span></span>
-<span id="cb2-13"><a href="" aria-hidden="true" tabindex="-1"></a><span class="st">  ) TO 'data/parquet/dive_data_parquet' (</span></span>
-<span id="cb2-14"><a href="" aria-hidden="true" tabindex="-1"></a><span class="st">    FORMAT PARQUET, PARTITION_BY (deployid),</span></span>
-<span id="cb2-15"><a href="" aria-hidden="true" tabindex="-1"></a><span class="st">    COMPRESSION ZSTD, OVERWRITE_OR_IGNORE</span></span>
-<span id="cb2-16"><a href="" aria-hidden="true" tabindex="-1"></a><span class="st">  );</span></span>
-<span id="cb2-17"><a href="" aria-hidden="true" tabindex="-1"></a><span class="st">"</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-</div>
-</div><div class="column smaller-code" style="width:40%;">
-<div class="callout callout-warning callout-titled callout-style-default">
-<div class="callout-body">
-<div class="callout-title">
-<div class="callout-icon-container">
-<i class="callout-icon"></i>
-</div>
-<p><strong>Warning</strong></p>
-</div>
-<div class="callout-content">
-<p><strong>Real-world typing gotcha:</strong> Leading location rows (<code>Argos</code>, <code>capture_location</code>) have <code>NA</code> for dive metrics, so CSV auto-inference can type <code>depth_max</code> as <code>VARCHAR</code>. Declaring <code>types</code> once locks strict <code>DOUBLE</code> and <code>TIMESTAMP</code> types into Parquet.</p>
-</div>
-</div>
-</div>
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb3"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb3-1"><a href="" aria-hidden="true" tabindex="-1"></a>p <span class="ot">&lt;-</span> <span class="fu">list.files</span>(<span class="st">"data/parquet/dive_data_parquet"</span>)</span>
-<span id="cb3-2"><a href="" aria-hidden="true" tabindex="-1"></a><span class="fu">c</span>(<span class="fu">head</span>(p, <span class="dv">3</span>), <span class="fu">sprintf</span>(<span class="st">"... (%d partitions)"</span>, <span class="fu">length</span>(p)))</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-<div class="cell-output cell-output-stdout">
-<pre><code>[1] "deployid=PV2014_2001_10A0193" "deployid=PV2014_2002_13A0249"
-[3] "deployid=PV2014_2003_14A0117" "... (75 partitions)"         </code></pre>
-</div>
-</div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb23"><pre class="sourceCode yaml code-with-copy"><code class="sourceCode yaml"><span id="cb23-1"><a href="" aria-hidden="true" tabindex="-1"></a><span class="fu">name</span><span class="kw">:</span><span class="at"> akhs-aleutian-dive</span></span>
+<span id="cb23-2"><a href="" aria-hidden="true" tabindex="-1"></a><span class="fu">tables</span><span class="kw">:</span></span>
+<span id="cb23-3"><a href="" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="kw">-</span><span class="at"> </span><span class="fu">name</span><span class="kw">:</span><span class="at"> dive_data</span></span>
+<span id="cb23-4"><a href="" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">source</span><span class="kw">:</span><span class="at"> </span><span class="kw">{</span><span class="at"> </span><span class="fu">parquet</span><span class="kw">:</span><span class="at"> data/parquet/aleutian_dives.parquet </span><span class="kw">}</span></span>
+<span id="cb23-5"><a href="" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">columns</span><span class="kw">:</span></span>
+<span id="cb23-6"><a href="" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="kw">-</span><span class="at"> </span><span class="fu">name</span><span class="kw">:</span><span class="at"> dt</span></span>
+<span id="cb23-7"><a href="" aria-hidden="true" tabindex="-1"></a><span class="at">        </span><span class="fu">type</span><span class="kw">:</span><span class="at"> datetime</span></span>
+<span id="cb23-8"><a href="" aria-hidden="true" tabindex="-1"></a><span class="at">        </span><span class="fu">description</span><span class="kw">:</span><span class="at"> Event timestamp (UTC)</span></span>
+<span id="cb23-9"><a href="" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="kw">-</span><span class="at"> </span><span class="fu">name</span><span class="kw">:</span><span class="at"> qa_status</span></span>
+<span id="cb23-10"><a href="" aria-hidden="true" tabindex="-1"></a><span class="at">        </span><span class="fu">type</span><span class="kw">:</span><span class="at"> enum</span></span>
+<span id="cb23-11"><a href="" aria-hidden="true" tabindex="-1"></a><span class="at">        </span><span class="fu">values</span><span class="kw">:</span><span class="at"> </span><span class="kw">[</span><span class="at">include</span><span class="kw">,</span><span class="at"> exclude_tooDeep</span><span class="kw">,</span><span class="at"> exclude_tooLong_dive</span><span class="kw">]</span></span>
+<span id="cb23-12"><a href="" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="kw">-</span><span class="at"> </span><span class="fu">name</span><span class="kw">:</span><span class="at"> depth_max</span></span>
+<span id="cb23-13"><a href="" aria-hidden="true" tabindex="-1"></a><span class="at">        </span><span class="fu">type</span><span class="kw">:</span><span class="at"> number</span></span>
+<span id="cb23-14"><a href="" aria-hidden="true" tabindex="-1"></a><span class="at">        </span><span class="fu">description</span><span class="kw">:</span><span class="at"> Max dive depth (m); NA on location rows</span></span>
+<span id="cb23-15"><a href="" aria-hidden="true" tabindex="-1"></a><span class="at">        </span><span class="fu">constraints</span><span class="kw">:</span><span class="at"> </span><span class="kw">[</span><span class="st">"depth_max &gt;= 0"</span><span class="kw">]</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</div><div class="column" style="width:40%;">
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb24"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb24-1"><a href="" aria-hidden="true" tabindex="-1"></a><span class="co"># 1. Draft YAML from Parquet footer</span></span>
+<span id="cb24-2"><a href="" aria-hidden="true" tabindex="-1"></a><span class="ex">data-dict</span> draft <span class="dt">\</span></span>
+<span id="cb24-3"><a href="" aria-hidden="true" tabindex="-1"></a>  data/parquet/aleutian_dives.parquet</span>
+<span id="cb24-4"><a href="" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb24-5"><a href="" aria-hidden="true" tabindex="-1"></a><span class="co"># 2. Validate constraints &amp; enums</span></span>
+<span id="cb24-6"><a href="" aria-hidden="true" tabindex="-1"></a><span class="ex">data-dict</span> validate-data data-dict.yaml</span>
+<span id="cb24-7"><a href="" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb24-8"><a href="" aria-hidden="true" tabindex="-1"></a><span class="co"># 3. Render HTML data dictionary</span></span>
+<span id="cb24-9"><a href="" aria-hidden="true" tabindex="-1"></a><span class="ex">data-dict</span> render-spec data-dict.yaml</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Learn more at <code>data-dict.tidyverse.org</code> (<code>datadict</code> on CRAN).</p>
 </div></div>
 </section>
-<section id="nested-parquet-files-in-r" class="slide level2">
-<h2>Nested Parquet Files in R</h2>
-<p>Biologger telemetry is hierarchical: one tag deployment (<code>deployid</code>) has thousands of dives. Parquet stores <strong>list-of-struct</strong> columns natively—no need to repeat tag metadata on every row:</p>
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb5"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb5-1"><a href="" aria-hidden="true" tabindex="-1"></a>nested_dives <span class="ot">&lt;-</span> arrow<span class="sc">::</span><span class="fu">open_dataset</span>(<span class="st">"data/parquet/dive_data_parquet"</span>) <span class="sc">|&gt;</span></span>
-<span id="cb5-2"><a href="" aria-hidden="true" tabindex="-1"></a>  <span class="fu">filter</span>(</span>
-<span id="cb5-3"><a href="" aria-hidden="true" tabindex="-1"></a>    deployid <span class="sc">%in%</span> <span class="fu">c</span>(<span class="st">"PV2014_2001_10A0193"</span>, <span class="st">"PV2016_3001_16A0227"</span>),</span>
-<span id="cb5-4"><a href="" aria-hidden="true" tabindex="-1"></a>    dt_type <span class="sc">==</span> <span class="st">"dive_mid"</span>, qa_status <span class="sc">==</span> <span class="st">"include"</span></span>
-<span id="cb5-5"><a href="" aria-hidden="true" tabindex="-1"></a>  ) <span class="sc">|&gt;</span></span>
-<span id="cb5-6"><a href="" aria-hidden="true" tabindex="-1"></a>  <span class="fu">select</span>(deployid, sex, age_class, tbl_identifier, dt, shape, depth_max) <span class="sc">|&gt;</span></span>
-<span id="cb5-7"><a href="" aria-hidden="true" tabindex="-1"></a>  <span class="fu">collect</span>() <span class="sc">|&gt;</span></span>
-<span id="cb5-8"><a href="" aria-hidden="true" tabindex="-1"></a>  <span class="fu">slice_min</span>(dt, <span class="at">n =</span> <span class="dv">2</span>, <span class="at">by =</span> deployid) <span class="sc">|&gt;</span></span>
-<span id="cb5-9"><a href="" aria-hidden="true" tabindex="-1"></a>  tidyr<span class="sc">::</span><span class="fu">nest</span>(<span class="at">dives =</span> <span class="fu">c</span>(tbl_identifier, dt, shape, depth_max))</span>
-<span id="cb5-10"><a href="" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-11"><a href="" aria-hidden="true" tabindex="-1"></a>nested_path <span class="ot">&lt;-</span> <span class="st">"data/parquet/aleutian_dives_nested.parquet"</span></span>
-<span id="cb5-12"><a href="" aria-hidden="true" tabindex="-1"></a>arrow<span class="sc">::</span><span class="fu">write_parquet</span>(nested_dives, nested_path)</span>
-<span id="cb5-13"><a href="" aria-hidden="true" tabindex="-1"></a>arrow<span class="sc">::</span><span class="fu">read_parquet</span>(nested_path) <span class="sc">|&gt;</span> tidyr<span class="sc">::</span><span class="fu">unnest</span>(dives)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-<div class="cell-output cell-output-stdout">
-<pre><code># A tibble: 4 × 7
-  deployid    sex   age_class tbl_identifier dt                  shape depth_max
-  &lt;chr&gt;       &lt;chr&gt; &lt;chr&gt;              &lt;int&gt; &lt;dttm&gt;              &lt;chr&gt;     &lt;dbl&gt;
-1 PV2014_200… Fema… Adult             398191 2014-09-02 19:48:47 U           6  
-2 PV2014_200… Fema… Adult             398193 2014-09-02 20:02:24 Squa…       5.5
-3 PV2016_300… Fema… Adult            1311457 2016-09-13 02:02:31 U          10.5
-4 PV2016_300… Fema… Adult            1311459 2016-09-13 02:22:07 U          20.5</code></pre>
-</div>
-</div>
-</section>
-<section id="spatial-data-in-parquet-geoparquet" class="slide level2 smaller-code">
-<h2>Spatial Data in Parquet (GeoParquet)</h2>
-<p>Project all <strong>75 Aleutian capture locations</strong> (173.9°E–178.7°W across the <strong>180° antimeridian</strong>) to <strong>Alaska Albers (<code>EPSG:3338</code>)</strong> and store geometry + CRS in Parquet:</p>
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb7"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb7-1"><a href="" aria-hidden="true" tabindex="-1"></a>captures_sf <span class="ot">&lt;-</span> arrow<span class="sc">::</span><span class="fu">open_dataset</span>(<span class="st">"data/parquet/dive_data_parquet"</span>) <span class="sc">|&gt;</span></span>
-<span id="cb7-2"><a href="" aria-hidden="true" tabindex="-1"></a>  <span class="fu">filter</span>(dt_type <span class="sc">==</span> <span class="st">"capture_location"</span>, <span class="sc">!</span><span class="fu">is.na</span>(latitude), <span class="sc">!</span><span class="fu">is.na</span>(longitude)) <span class="sc">|&gt;</span></span>
-<span id="cb7-3"><a href="" aria-hidden="true" tabindex="-1"></a>  <span class="fu">select</span>(deployid, sex, age_class, longitude, latitude) <span class="sc">|&gt;</span></span>
-<span id="cb7-4"><a href="" aria-hidden="true" tabindex="-1"></a>  <span class="fu">collect</span>() <span class="sc">|&gt;</span></span>
-<span id="cb7-5"><a href="" aria-hidden="true" tabindex="-1"></a>  <span class="fu">st_as_sf</span>(<span class="at">coords =</span> <span class="fu">c</span>(<span class="st">"longitude"</span>, <span class="st">"latitude"</span>), <span class="at">crs =</span> <span class="dv">4326</span>) <span class="sc">|&gt;</span></span>
-<span id="cb7-6"><a href="" aria-hidden="true" tabindex="-1"></a>  <span class="fu">st_transform</span>(<span class="dv">3338</span>)</span>
-<span id="cb7-7"><a href="" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb7-8"><a href="" aria-hidden="true" tabindex="-1"></a>geo_path <span class="ot">&lt;-</span> <span class="st">"data/parquet/aleutian_captures_geo.parquet"</span></span>
-<span id="cb7-9"><a href="" aria-hidden="true" tabindex="-1"></a>arrow<span class="sc">::</span><span class="fu">as_arrow_table</span>(</span>
-<span id="cb7-10"><a href="" aria-hidden="true" tabindex="-1"></a>  <span class="fu">mutate</span>(<span class="fu">st_drop_geometry</span>(captures_sf), <span class="at">geom =</span> geoarrow<span class="sc">::</span><span class="fu">as_geoarrow_vctr</span>(<span class="fu">st_geometry</span>(captures_sf)))</span>
-<span id="cb7-11"><a href="" aria-hidden="true" tabindex="-1"></a>) <span class="sc">|&gt;</span></span>
-<span id="cb7-12"><a href="" aria-hidden="true" tabindex="-1"></a>  arrow<span class="sc">::</span><span class="fu">write_parquet</span>(geo_path)</span>
-<span id="cb7-13"><a href="" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb7-14"><a href="" aria-hidden="true" tabindex="-1"></a>arrow<span class="sc">::</span><span class="fu">read_parquet</span>(geo_path, <span class="at">as_data_frame =</span> <span class="cn">FALSE</span>) <span class="sc">|&gt;</span> <span class="fu">st_as_sf</span>() <span class="sc">|&gt;</span> <span class="fu">print</span>(<span class="at">n =</span> <span class="dv">3</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-<div class="cell-output cell-output-stdout">
-<pre><code>Simple feature collection with 75 features and 3 fields
-Geometry type: POINT
-Dimension:     XY
-Bounding box:  xmin: -2129047 ymin: 433502.9 xmax: -826448.9 ymax: 849646.5
-Projected CRS: NAD83 / Alaska Albers
-First 3 features:
-                deployid    sex age_class                      geom
-1    PV2014_2001_10A0193 Female     Adult POINT (-1531141 474568.7)
-2 PV2014_2005_R1_15A0888 Female     Adult POINT (-1530998 474614.2)
-3    PV2014_2003_14A0117 Female     Adult POINT (-1531141 474568.7)</code></pre>
-</div>
-</div>
-</section>
-<section id="exploring-parquet-in-positron-what-about-arrow" class="slide level2">
-<h2>Exploring Parquet in Positron &amp; What About <code>arrow</code>?</h2>
+<section id="reproducible-science-ai-coding-assistants" class="slide level2">
+<h2>Reproducible Science &amp; AI Coding Assistants</h2>
 <div class="columns">
 <div class="column" style="width:50%;">
-<h3 id="positron-data-explorer">Positron Data Explorer</h3>
-<p>Click any <code>.parquet</code> file in the File Explorer to open it directly (powered by DuckDB under the hood):</p>
+<h3 id="reproducible-pipelines">Reproducible Pipelines</h3>
 <ul>
-<li>Inspect column histograms, missingness, and summary stats without writing code</li>
-<li>Apply ephemeral filters/sorts, or click <strong>Import Data</strong> to generate starter R/Python code</li>
+<li><strong><code>targets</code> + Parquet + DuckDB:</strong> Fast incremental builds, strict column schemas, project-relative paths</li>
+<li><strong>Future-proof &amp; language-agnostic:</strong> Collaborators in Python, R, or SQL read the exact same files without conversion issues</li>
 </ul>
 </div><div class="column" style="width:50%;">
-<h3 id="arrow-vs.-duckdb"><code>arrow</code> vs.&nbsp;<code>duckdb</code></h3>
+<h3 id="ai-agents-posit-assistant-copilot-antigravity">AI Agents (Posit Assistant, Copilot, Antigravity)</h3>
 <ul>
-<li>Use <strong><code>arrow</code></strong> for reading/writing Parquet, partitioned datasets, and zero-copy Arrow tables</li>
-<li>Use <strong><code>duckdb</code></strong> for SQL, complex joins, window functions, and larger-than-RAM aggregations</li>
-<li>Share memory with zero copying via <code>arrow::to_duckdb()</code> and <code>arrow::to_arrow()</code></li>
-</ul>
-</div></div>
-</section></section>
-<section>
-<section id="part-2-duckdb" class="title-slide slide level1" data-background-color="#003366">
-<h1>Part 2: DuckDB</h1>
-
-</section>
-<section id="where-duckdb-came-from" class="slide level2">
-<h2>Where DuckDB Came From</h2>
-<ul>
-<li><strong>2019:</strong> Created at CWI (Centrum Wiskunde &amp; Informatica) in Amsterdam by Hannes Mühleisen and Mark Raasveldt</li>
-<li><strong>Design goal:</strong> <em>“SQLite for analytics”</em> — an embedded, in-process columnar OLAP engine</li>
-<li><strong>Zero infrastructure:</strong> Runs inside your R session as a C++ library; no server, daemon, port, or DBA required</li>
-</ul>
-</section>
-<section id="how-duckdb-compares-to-enterprise-local-dbs" class="slide level2">
-<h2>How DuckDB Compares to Enterprise &amp; Local DBs</h2>
-<table class="caption-top">
-<colgroup>
-<col style="width: 25%">
-<col style="width: 25%">
-<col style="width: 25%">
-<col style="width: 25%">
-</colgroup>
-<thead>
-<tr class="header">
-<th>Database</th>
-<th>Architecture</th>
-<th>Best At</th>
-<th>NMFS Role</th>
-</tr>
-</thead>
-<tbody>
-<tr class="odd">
-<td><strong>SQLite</strong></td>
-<td>Embedded, row-oriented</td>
-<td>App state, single-row lookups</td>
-<td>Local configs / small apps</td>
-</tr>
-<tr class="even">
-<td><strong>PostgreSQL</strong></td>
-<td>Client-server (OLTP)</td>
-<td>Multi-user concurrent writes, auth</td>
-<td>Authoritative lab/program DBs</td>
-</tr>
-<tr class="odd">
-<td><strong>Oracle</strong></td>
-<td>Enterprise server</td>
-<td>Institutional compliance, ERP/catch data</td>
-<td>Agency-wide source of truth</td>
-</tr>
-<tr class="even">
-<td><strong>DuckDB</strong></td>
-<td>Embedded, columnar (OLAP)</td>
-<td>Fast aggregations on Parquet &amp; tables</td>
-<td><strong>Your project analytics engine</strong></td>
-</tr>
-</tbody>
-</table>
-</section>
-<section id="installing-connecting-to-duckdb-in-r" class="slide level2">
-<h2>Installing &amp; Connecting to DuckDB in R</h2>
-<p>In R, DuckDB is just a standard CRAN package (no separate system installer):</p>
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb9"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb9-1"><a href="" aria-hidden="true" tabindex="-1"></a><span class="fu">install.packages</span>(<span class="st">"duckdb"</span>) <span class="co"># or use Positron's Packages pane / pak::pak("duckdb")</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-</div>
-<p>Connect to an in-memory database (stateless, ideal for querying Parquet) or a <code>.duckdb</code> file:</p>
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb10"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb10-1"><a href="" aria-hidden="true" tabindex="-1"></a>con <span class="ot">&lt;-</span> <span class="fu">dbConnect</span>(<span class="fu">duckdb</span>())</span>
-<span id="cb10-2"><a href="" aria-hidden="true" tabindex="-1"></a><span class="fu">dbGetQuery</span>(con, <span class="st">"SELECT version() AS duckdb_version"</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-<div class="cell-output cell-output-stdout">
-<pre><code>  duckdb_version
-1         v1.5.6</code></pre>
-</div>
-</div>
-<div class="callout callout-tip callout-titled callout-style-default">
-<div class="callout-body">
-<div class="callout-title">
-<div class="callout-icon-container">
-<i class="callout-icon"></i>
-</div>
-<p><strong>Tip</strong></p>
-</div>
-<div class="callout-content">
-<p>Positron’s <strong>Data Connections</strong> sidebar also includes a built-in DuckDB driver to browse <code>.duckdb</code> tables and preview views directly in the Data Explorer.</p>
-</div>
-</div>
-</div>
-</section>
-<section id="querying-parquet-directly-from-duckdb" class="slide level2">
-<h2>Querying Parquet Directly from DuckDB</h2>
-<p>No <code>CREATE TABLE</code> or import step needed—point DuckDB straight at all 75 deployment-partitioned Parquet files:</p>
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb12"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb12-1"><a href="" aria-hidden="true" tabindex="-1"></a>part_glob <span class="ot">&lt;-</span> <span class="st">"data/parquet/dive_data_parquet/**/*.parquet"</span></span>
-<span id="cb12-2"><a href="" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb12-3"><a href="" aria-hidden="true" tabindex="-1"></a><span class="fu">dbGetQuery</span>(con, <span class="fu">sprintf</span>(<span class="st">"</span></span>
-<span id="cb12-4"><a href="" aria-hidden="true" tabindex="-1"></a><span class="st">  SELECT</span></span>
-<span id="cb12-5"><a href="" aria-hidden="true" tabindex="-1"></a><span class="st">    sex, age_class,</span></span>
-<span id="cb12-6"><a href="" aria-hidden="true" tabindex="-1"></a><span class="st">    COUNT(DISTINCT deployid) AS n_tags,</span></span>
-<span id="cb12-7"><a href="" aria-hidden="true" tabindex="-1"></a><span class="st">    COUNT(*) AS n_dives,</span></span>
-<span id="cb12-8"><a href="" aria-hidden="true" tabindex="-1"></a><span class="st">    ROUND(MEDIAN(depth_max), 1) AS median_depth_m</span></span>
-<span id="cb12-9"><a href="" aria-hidden="true" tabindex="-1"></a><span class="st">  FROM read_parquet('%s', hive_partitioning = true)</span></span>
-<span id="cb12-10"><a href="" aria-hidden="true" tabindex="-1"></a><span class="st">  WHERE dt_type = 'dive_mid' AND qa_status = 'include'</span></span>
-<span id="cb12-11"><a href="" aria-hidden="true" tabindex="-1"></a><span class="st">  GROUP BY sex, age_class</span></span>
-<span id="cb12-12"><a href="" aria-hidden="true" tabindex="-1"></a><span class="st">  ORDER BY sex, age_class</span></span>
-<span id="cb12-13"><a href="" aria-hidden="true" tabindex="-1"></a><span class="st">"</span>, part_glob))</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-<div class="cell-output cell-output-stdout">
-<pre><code>     sex     age_class n_tags n_dives median_depth_m
-1 Female         Adult     21  153845           19.5
-2 Female      Subadult     14  141622           48.0
-3 Female Young of year      7   21820           45.0
-4   Male         Adult     15  108071           39.0
-5   Male      Subadult     13   81417           58.5
-6   Male Young of year      5   25928           76.5</code></pre>
-</div>
-</div>
-</section>
-<section id="complex-queries-duckdb-dbplyr-keep-your-tidyverse" class="slide level2 smaller-code">
-<h2>Complex Queries: DuckDB + <code>dbplyr</code> (Keep Your Tidyverse)</h2>
-<p>Write standard tidyverse verbs—<code>dbplyr</code> translates them into DuckDB SQL lazily and only pulls results into R when you call <code>collect()</code>:</p>
-<div class="cell columns column-output-location">
-<div class="column">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb14"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb14-1"><a href="" aria-hidden="true" tabindex="-1"></a>dives_tbl <span class="ot">&lt;-</span> <span class="fu">tbl</span>(</span>
-<span id="cb14-2"><a href="" aria-hidden="true" tabindex="-1"></a>  con,</span>
-<span id="cb14-3"><a href="" aria-hidden="true" tabindex="-1"></a>  <span class="fu">sql</span>(<span class="fu">sprintf</span>(</span>
-<span id="cb14-4"><a href="" aria-hidden="true" tabindex="-1"></a>    <span class="st">"SELECT * FROM read_parquet('%s',</span></span>
-<span id="cb14-5"><a href="" aria-hidden="true" tabindex="-1"></a><span class="st">       hive_partitioning = true)"</span>,</span>
-<span id="cb14-6"><a href="" aria-hidden="true" tabindex="-1"></a>    part_glob</span>
-<span id="cb14-7"><a href="" aria-hidden="true" tabindex="-1"></a>  ))</span>
-<span id="cb14-8"><a href="" aria-hidden="true" tabindex="-1"></a>)</span>
-<span id="cb14-9"><a href="" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb14-10"><a href="" aria-hidden="true" tabindex="-1"></a>tag_summary <span class="ot">&lt;-</span> dives_tbl <span class="sc">|&gt;</span></span>
-<span id="cb14-11"><a href="" aria-hidden="true" tabindex="-1"></a>  <span class="fu">filter</span>(</span>
-<span id="cb14-12"><a href="" aria-hidden="true" tabindex="-1"></a>    dt_type <span class="sc">==</span> <span class="st">"dive_mid"</span>,</span>
-<span id="cb14-13"><a href="" aria-hidden="true" tabindex="-1"></a>    qa_status <span class="sc">==</span> <span class="st">"include"</span></span>
-<span id="cb14-14"><a href="" aria-hidden="true" tabindex="-1"></a>  ) <span class="sc">|&gt;</span></span>
-<span id="cb14-15"><a href="" aria-hidden="true" tabindex="-1"></a>  <span class="fu">group_by</span>(deployid, sex, age_class) <span class="sc">|&gt;</span></span>
-<span id="cb14-16"><a href="" aria-hidden="true" tabindex="-1"></a>  <span class="fu">summarise</span>(</span>
-<span id="cb14-17"><a href="" aria-hidden="true" tabindex="-1"></a>    <span class="at">n_dives =</span> <span class="fu">n</span>(),</span>
-<span id="cb14-18"><a href="" aria-hidden="true" tabindex="-1"></a>    <span class="at">p95_depth_m =</span> <span class="fu">quantile</span>(</span>
-<span id="cb14-19"><a href="" aria-hidden="true" tabindex="-1"></a>      depth_max, <span class="fl">0.95</span>, <span class="at">na.rm =</span> <span class="cn">TRUE</span></span>
-<span id="cb14-20"><a href="" aria-hidden="true" tabindex="-1"></a>    ),</span>
-<span id="cb14-21"><a href="" aria-hidden="true" tabindex="-1"></a>    <span class="at">.groups =</span> <span class="st">"drop"</span></span>
-<span id="cb14-22"><a href="" aria-hidden="true" tabindex="-1"></a>  ) <span class="sc">|&gt;</span></span>
-<span id="cb14-23"><a href="" aria-hidden="true" tabindex="-1"></a>  <span class="fu">arrange</span>(<span class="fu">desc</span>(p95_depth_m))</span>
-<span id="cb14-24"><a href="" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb14-25"><a href="" aria-hidden="true" tabindex="-1"></a><span class="fu">show_query</span>(tag_summary)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-</div><div class="column">
-<div class="cell-output cell-output-stdout">
-<pre><code>&lt;SQL&gt;
-SELECT
-  deployid,
-  sex,
-  age_class,
-  COUNT(*) AS n_dives,
-  QUANTILE_CONT(depth_max, 0.95) AS p95_depth_m
-FROM (
-SELECT * FROM read_parquet('data/parquet/dive_data_parquet/**/*.parquet',
-       hive_partitioning = true)
-) AS q01
-WHERE (dt_type = 'dive_mid') AND (qa_status = 'include')
-GROUP BY deployid, sex, age_class
-ORDER BY p95_depth_m DESC</code></pre>
-</div>
-</div></div>
-</section>
-<section id="aggregate-in-duckdb-plot-in-ggplot2" class="slide level2 smaller-code">
-<h2>Aggregate in DuckDB, Plot in <code>ggplot2</code></h2>
-<p>Push the 532k-dive aggregation into DuckDB for <strong>per-tag medians</strong>, <code>collect()</code> 75 rows, and plot in <code>ggplot2</code>:</p>
-<div class="cell columns column-output-location">
-<div class="column">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb16"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb16-1"><a href="" aria-hidden="true" tabindex="-1"></a>dives_tbl <span class="sc">|&gt;</span></span>
-<span id="cb16-2"><a href="" aria-hidden="true" tabindex="-1"></a>  <span class="fu">filter</span>(dt_type <span class="sc">==</span> <span class="st">"dive_mid"</span>,</span>
-<span id="cb16-3"><a href="" aria-hidden="true" tabindex="-1"></a>         qa_status <span class="sc">==</span> <span class="st">"include"</span>) <span class="sc">|&gt;</span></span>
-<span id="cb16-4"><a href="" aria-hidden="true" tabindex="-1"></a>  <span class="fu">summarise</span>(</span>
-<span id="cb16-5"><a href="" aria-hidden="true" tabindex="-1"></a>    <span class="at">med_depth =</span> <span class="fu">median</span>(depth_max, <span class="at">na.rm =</span> <span class="cn">TRUE</span>),</span>
-<span id="cb16-6"><a href="" aria-hidden="true" tabindex="-1"></a>    <span class="at">n_dives =</span> <span class="fu">n</span>(),</span>
-<span id="cb16-7"><a href="" aria-hidden="true" tabindex="-1"></a>    <span class="at">.by =</span> <span class="fu">c</span>(deployid, sex, age_class)</span>
-<span id="cb16-8"><a href="" aria-hidden="true" tabindex="-1"></a>  ) <span class="sc">|&gt;</span></span>
-<span id="cb16-9"><a href="" aria-hidden="true" tabindex="-1"></a>  <span class="fu">collect</span>() <span class="sc">|&gt;</span></span>
-<span id="cb16-10"><a href="" aria-hidden="true" tabindex="-1"></a>  <span class="fu">mutate</span>(<span class="at">age_class =</span> <span class="fu">factor</span>(</span>
-<span id="cb16-11"><a href="" aria-hidden="true" tabindex="-1"></a>    age_class,</span>
-<span id="cb16-12"><a href="" aria-hidden="true" tabindex="-1"></a>    <span class="fu">c</span>(<span class="st">"Young of year"</span>, <span class="st">"Subadult"</span>, <span class="st">"Adult"</span>)</span>
-<span id="cb16-13"><a href="" aria-hidden="true" tabindex="-1"></a>  )) <span class="sc">|&gt;</span></span>
-<span id="cb16-14"><a href="" aria-hidden="true" tabindex="-1"></a>  <span class="fu">ggplot</span>(<span class="fu">aes</span>(med_depth, age_class)) <span class="sc">+</span></span>
-<span id="cb16-15"><a href="" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_boxplot</span>(<span class="at">outlier.shape =</span> <span class="cn">NA</span>, <span class="at">width =</span> <span class="fl">0.45</span>) <span class="sc">+</span></span>
-<span id="cb16-16"><a href="" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_point</span>(</span>
-<span id="cb16-17"><a href="" aria-hidden="true" tabindex="-1"></a>    <span class="fu">aes</span>(<span class="at">size =</span> n_dives), <span class="at">alpha =</span> <span class="fl">0.65</span>,</span>
-<span id="cb16-18"><a href="" aria-hidden="true" tabindex="-1"></a>    <span class="at">position =</span> <span class="fu">position_jitter</span>(<span class="at">height =</span> <span class="fl">0.14</span>, <span class="at">seed =</span> <span class="dv">4817</span>)</span>
-<span id="cb16-19"><a href="" aria-hidden="true" tabindex="-1"></a>  ) <span class="sc">+</span></span>
-<span id="cb16-20"><a href="" aria-hidden="true" tabindex="-1"></a>  <span class="fu">facet_wrap</span>(<span class="sc">~</span> sex) <span class="sc">+</span></span>
-<span id="cb16-21"><a href="" aria-hidden="true" tabindex="-1"></a>  <span class="fu">labs</span>(</span>
-<span id="cb16-22"><a href="" aria-hidden="true" tabindex="-1"></a>    <span class="at">x =</span> <span class="st">"Per-tag median max dive depth (m)"</span>, <span class="at">y =</span> <span class="cn">NULL</span>,</span>
-<span id="cb16-23"><a href="" aria-hidden="true" tabindex="-1"></a>    <span class="at">size =</span> <span class="st">"Valid dives"</span>,</span>
-<span id="cb16-24"><a href="" aria-hidden="true" tabindex="-1"></a>    <span class="at">title =</span> <span class="st">"Aleutian Harbor Seal Dive Depth"</span>,</span>
-<span id="cb16-25"><a href="" aria-hidden="true" tabindex="-1"></a>    <span class="at">subtitle =</span> <span class="st">"75 tags, 532,703 QA-valid dives"</span></span>
-<span id="cb16-26"><a href="" aria-hidden="true" tabindex="-1"></a>  ) <span class="sc">+</span></span>
-<span id="cb16-27"><a href="" aria-hidden="true" tabindex="-1"></a>  <span class="fu">theme_minimal</span>(<span class="at">base_size =</span> <span class="dv">13</span>) <span class="sc">+</span></span>
-<span id="cb16-28"><a href="" aria-hidden="true" tabindex="-1"></a>  <span class="fu">theme</span>(<span class="at">legend.position =</span> <span class="st">"bottom"</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-</div><div class="column">
-<div class="cell-output-display">
-<div>
-<figure>
-<p><img data-src="index_files/figure-revealjs/plot-duckdb-summary-1.png" width="1125"></p>
-</figure>
-</div>
-</div>
-</div></div>
-</section>
-<section id="spatial-sql-in-duckdb" class="slide level2">
-<h2>Spatial SQL in DuckDB</h2>
-<p>DuckDB’s <code>spatial</code> extension brings PostGIS-style geometry functions (<code>ST_Point</code>, <code>ST_Transform</code>, <code>ST_Intersects</code>) directly into SQL—querying GeoParquet files with zero database setup:</p>
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb17"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb17-1"><a href="" aria-hidden="true" tabindex="-1"></a><span class="fu">dbExecute</span>(con, <span class="st">"INSTALL spatial; LOAD spatial;"</span>)</span>
-<span id="cb17-2"><a href="" aria-hidden="true" tabindex="-1"></a><span class="fu">dbGetQuery</span>(con, <span class="st">"</span></span>
-<span id="cb17-3"><a href="" aria-hidden="true" tabindex="-1"></a><span class="st">  SELECT sex, age_class, COUNT(*) AS n_captures</span></span>
-<span id="cb17-4"><a href="" aria-hidden="true" tabindex="-1"></a><span class="st">  FROM read_parquet('data/parquet/aleutian_captures_geo.parquet')</span></span>
-<span id="cb17-5"><a href="" aria-hidden="true" tabindex="-1"></a><span class="st">  WHERE ST_Intersects(geom, ST_MakeEnvelope(-1800000, 400000, -1000000, 900000))</span></span>
-<span id="cb17-6"><a href="" aria-hidden="true" tabindex="-1"></a><span class="st">  GROUP BY sex, age_class</span></span>
-<span id="cb17-7"><a href="" aria-hidden="true" tabindex="-1"></a><span class="st">"</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-</div>
-<div class="callout callout-note callout-titled callout-style-default">
-<div class="callout-body">
-<div class="callout-title">
-<div class="callout-icon-container">
-<i class="callout-icon"></i>
-</div>
-<p><strong>Note</strong></p>
-</div>
-<div class="callout-content">
-<p>Use <code>sf</code> + <code>geoarrow</code> when you need full R spatial modeling/plotting, and DuckDB <code>spatial</code> when filtering millions of points or running bounding-box / polygon joins before pulling results into R.</p>
-</div>
-</div>
-</div>
-</section>
-<section id="parquet-data-lake-vs.-.duckdb-file" class="slide level2">
-<h2>Parquet Data Lake vs.&nbsp;<code>.duckdb</code> File</h2>
-<table class="caption-top">
-<colgroup>
-<col style="width: 50%">
-<col style="width: 50%">
-</colgroup>
-<thead>
-<tr class="header">
-<th>Choose a Parquet Data Lake when…</th>
-<th>Choose a <code>.duckdb</code> file when…</th>
-</tr>
-</thead>
-<tbody>
-<tr class="odd">
-<td>Sharing data across R, Python, Spark, or GCS</td>
-<td>One analyst/project needs fast local joins &amp; views</td>
-</tr>
-<tr class="even">
-<td>Appending new deployments/years as partitions</td>
-<td>Materializing cleaned intermediate tables</td>
-</tr>
-<tr class="odd">
-<td>Using Positron Data Explorer directly on files</td>
-<td>You want views, macros, and indexes in one file</td>
-</tr>
-<tr class="even">
-<td>Archiving immutable snapshots in object storage</td>
-<td>Working iteratively on a single-file project DB</td>
-</tr>
-</tbody>
-</table>
-<div class="callout callout-tip callout-titled callout-style-default">
-<div class="callout-body">
-<div class="callout-title">
-<div class="callout-icon-container">
-<i class="callout-icon"></i>
-</div>
-<p><strong>Tip</strong></p>
-</div>
-<div class="callout-content">
-<p>You can combine both: store canonical inputs as partitioned Parquet files and create lightweight views inside a project <code>.duckdb</code> file that query them on the fly.</p>
-</div>
-</div>
-</div>
-</section></section>
-<section>
-<section id="part-3-cloud-enterprise-docs-agents" class="title-slide slide level1" data-background-color="#003366">
-<h1>Part 3: Cloud, Enterprise, Docs &amp; Agents</h1>
-
-</section>
-<section id="all-my-data-is-in-oracle-postgresqldo-i-need-this" class="slide level2">
-<h2>“All My Data Is in Oracle / PostgreSQL—Do I Need This?”</h2>
-<p><strong>Yes—as a local/cloud analytical cache, not a replacement.</strong></p>
-<ol type="1">
-<li>Keep Oracle / PostgreSQL as the <strong>authoritative source of truth</strong></li>
-<li>Write one reproducible R function that pulls your scoped extract and saves a dated/partitioned Parquet snapshot</li>
-<li>Run all exploratory plots, <code>targets</code> pipelines, and models locally against DuckDB + Parquet without repeatedly taxing production DBs</li>
-</ol>
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb18"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb18-1"><a href="" aria-hidden="true" tabindex="-1"></a>snapshot_deployments <span class="ot">&lt;-</span> <span class="cf">function</span>(pg_con, <span class="at">out_dir =</span> here<span class="sc">::</span><span class="fu">here</span>(<span class="st">"data"</span>, <span class="st">"parquet"</span>, <span class="st">"dive_data_parquet"</span>)) {</span>
-<span id="cb18-2"><a href="" aria-hidden="true" tabindex="-1"></a>  <span class="fu">tbl</span>(pg_con, <span class="st">"pv_behavior_qa"</span>) <span class="sc">|&gt;</span></span>
-<span id="cb18-3"><a href="" aria-hidden="true" tabindex="-1"></a>    <span class="fu">filter</span>(project <span class="sc">==</span> <span class="st">"AleutianPv"</span>) <span class="sc">|&gt;</span></span>
-<span id="cb18-4"><a href="" aria-hidden="true" tabindex="-1"></a>    <span class="fu">collect</span>() <span class="sc">|&gt;</span></span>
-<span id="cb18-5"><a href="" aria-hidden="true" tabindex="-1"></a>    arrow<span class="sc">::</span><span class="fu">write_dataset</span>(out_dir, <span class="at">format =</span> <span class="st">"parquet"</span>, <span class="at">partitioning =</span> <span class="st">"deployid"</span>, <span class="at">compression =</span> <span class="st">"zstd"</span>)</span>
-<span id="cb18-6"><a href="" aria-hidden="true" tabindex="-1"></a>}</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-</div>
-</section>
-<section id="cloud-ready-querying-gcs-buckets-from-duckdb" class="slide level2">
-<h2>Cloud-Ready: Querying GCS Buckets from DuckDB</h2>
-<p>As NMFS moves data to <strong>GCS (<code>gs://...</code>)</strong>, DuckDB’s <code>httpfs</code> extension queries remote Parquet files via byte-range requests—pulling only needed columns and row groups:</p>
-<div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb19"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb19-1"><a href="" aria-hidden="true" tabindex="-1"></a><span class="fu">dbExecute</span>(con, <span class="st">"INSTALL httpfs; LOAD httpfs;"</span>)</span>
-<span id="cb19-2"><a href="" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb19-3"><a href="" aria-hidden="true" tabindex="-1"></a><span class="co"># Option A: GCP Application Default Credentials (ADC) / Workload Identity</span></span>
-<span id="cb19-4"><a href="" aria-hidden="true" tabindex="-1"></a><span class="fu">dbExecute</span>(con, <span class="st">"CREATE SECRET gcs_adc (TYPE GCS, PROVIDER CREDENTIAL_CHAIN);"</span>)</span>
-<span id="cb19-5"><a href="" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb19-6"><a href="" aria-hidden="true" tabindex="-1"></a><span class="co"># Option B: GCS interoperability HMAC / HKEY credentials (via env vars, never hardcoded)</span></span>
-<span id="cb19-7"><a href="" aria-hidden="true" tabindex="-1"></a><span class="fu">dbExecute</span>(con, <span class="fu">sprintf</span>(</span>
-<span id="cb19-8"><a href="" aria-hidden="true" tabindex="-1"></a>  <span class="st">"CREATE SECRET gcs_hmac (TYPE GCS, KEY_ID '%s', SECRET '%s');"</span>,</span>
-<span id="cb19-9"><a href="" aria-hidden="true" tabindex="-1"></a>  <span class="fu">Sys.getenv</span>(<span class="st">"GCS_HMAC_KEY"</span>), <span class="fu">Sys.getenv</span>(<span class="st">"GCS_HMAC_SECRET"</span>)</span>
-<span id="cb19-10"><a href="" aria-hidden="true" tabindex="-1"></a>))</span>
-<span id="cb19-11"><a href="" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb19-12"><a href="" aria-hidden="true" tabindex="-1"></a>gcs_uri <span class="ot">&lt;-</span> <span class="st">"gs://nmfs-ak-telemetry/aleutian-pv/deployid=PV2016_*/*.parquet"</span></span>
-<span id="cb19-13"><a href="" aria-hidden="true" tabindex="-1"></a><span class="fu">tbl</span>(con, <span class="fu">sql</span>(<span class="fu">sprintf</span>(</span>
-<span id="cb19-14"><a href="" aria-hidden="true" tabindex="-1"></a>  <span class="st">"SELECT * FROM read_parquet('%s', hive_partitioning = true)"</span>, gcs_uri</span>
-<span id="cb19-15"><a href="" aria-hidden="true" tabindex="-1"></a>))) <span class="sc">|&gt;</span></span>
-<span id="cb19-16"><a href="" aria-hidden="true" tabindex="-1"></a>  <span class="fu">filter</span>(dt_type <span class="sc">==</span> <span class="st">"dive_mid"</span>, qa_status <span class="sc">==</span> <span class="st">"include"</span>) <span class="sc">|&gt;</span></span>
-<span id="cb19-17"><a href="" aria-hidden="true" tabindex="-1"></a>  <span class="fu">summarise</span>(<span class="at">n_dives =</span> <span class="fu">n</span>(), <span class="at">.by =</span> <span class="fu">c</span>(sex, age_class)) <span class="sc">|&gt;</span></span>
-<span id="cb19-18"><a href="" aria-hidden="true" tabindex="-1"></a>  <span class="fu">collect</span>()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-</div>
-</section>
-<section id="documenting-parquet-datasets-with-posits-data-dict" class="slide level2">
-<h2>Documenting Parquet Datasets with Posit’s <code>data-dict</code></h2>
-<p>Parquet stores column <em>types</em>, not ecological meaning (e.g., that <code>dt</code> is UTC or what <code>qa_status</code> codes mean). Posit’s <strong><code>data-dict</code></strong> pairs a diffable <code>data-dict.yaml</code> contract with Parquet files:</p>
-<div class="columns">
-<div class="column" style="width:62%;">
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb20"><pre class="sourceCode yaml code-with-copy"><code class="sourceCode yaml"><span id="cb20-1"><a href="" aria-hidden="true" tabindex="-1"></a><span class="fu">name</span><span class="kw">:</span><span class="at"> akhs-aleutian-dive</span></span>
-<span id="cb20-2"><a href="" aria-hidden="true" tabindex="-1"></a><span class="fu">tables</span><span class="kw">:</span></span>
-<span id="cb20-3"><a href="" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="kw">-</span><span class="at"> </span><span class="fu">name</span><span class="kw">:</span><span class="at"> dive_data</span></span>
-<span id="cb20-4"><a href="" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">source</span><span class="kw">:</span><span class="at"> </span><span class="kw">{</span><span class="at"> </span><span class="fu">parquet</span><span class="kw">:</span><span class="at"> data/parquet/aleutian_dives.parquet </span><span class="kw">}</span></span>
-<span id="cb20-5"><a href="" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">columns</span><span class="kw">:</span></span>
-<span id="cb20-6"><a href="" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="kw">-</span><span class="at"> </span><span class="fu">name</span><span class="kw">:</span><span class="at"> dt_type</span></span>
-<span id="cb20-7"><a href="" aria-hidden="true" tabindex="-1"></a><span class="at">        </span><span class="fu">type</span><span class="kw">:</span><span class="at"> enum</span></span>
-<span id="cb20-8"><a href="" aria-hidden="true" tabindex="-1"></a><span class="at">        </span><span class="fu">values</span><span class="kw">:</span><span class="at"> </span><span class="kw">[</span><span class="at">dive_start</span><span class="kw">,</span><span class="at"> dive_mid</span><span class="kw">,</span><span class="at"> dive_end</span><span class="kw">,</span></span>
-<span id="cb20-9"><a href="" aria-hidden="true" tabindex="-1"></a><span class="at">                 Argos</span><span class="kw">,</span><span class="at"> FastGPS</span><span class="kw">,</span><span class="at"> capture_location</span><span class="kw">]</span></span>
-<span id="cb20-10"><a href="" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="kw">-</span><span class="at"> </span><span class="fu">name</span><span class="kw">:</span><span class="at"> qa_status</span></span>
-<span id="cb20-11"><a href="" aria-hidden="true" tabindex="-1"></a><span class="at">        </span><span class="fu">type</span><span class="kw">:</span><span class="at"> enum</span></span>
-<span id="cb20-12"><a href="" aria-hidden="true" tabindex="-1"></a><span class="at">        </span><span class="fu">values</span><span class="kw">:</span><span class="at"> </span><span class="kw">[</span><span class="at">include</span><span class="kw">,</span><span class="at"> exclude_tooDeep</span><span class="kw">,</span><span class="at"> exclude_tooLong_dive</span><span class="kw">]</span></span>
-<span id="cb20-13"><a href="" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="kw">-</span><span class="at"> </span><span class="fu">name</span><span class="kw">:</span><span class="at"> depth_max</span></span>
-<span id="cb20-14"><a href="" aria-hidden="true" tabindex="-1"></a><span class="at">        </span><span class="fu">type</span><span class="kw">:</span><span class="at"> number</span></span>
-<span id="cb20-15"><a href="" aria-hidden="true" tabindex="-1"></a><span class="at">        </span><span class="fu">description</span><span class="kw">:</span><span class="at"> Max dive depth (m); NA on location rows</span></span>
-<span id="cb20-16"><a href="" aria-hidden="true" tabindex="-1"></a><span class="at">        </span><span class="fu">constraints</span><span class="kw">:</span><span class="at"> </span><span class="kw">[</span><span class="st">"depth_max &gt;= 0"</span><span class="kw">]</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-</div><div class="column" style="width:38%;">
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb21"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb21-1"><a href="" aria-hidden="true" tabindex="-1"></a><span class="co"># Scaffold YAML from Parquet schema</span></span>
-<span id="cb21-2"><a href="" aria-hidden="true" tabindex="-1"></a><span class="ex">data-dict</span> draft <span class="dt">\</span></span>
-<span id="cb21-3"><a href="" aria-hidden="true" tabindex="-1"></a>  data/parquet/aleutian_dives.parquet</span>
-<span id="cb21-4"><a href="" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb21-5"><a href="" aria-hidden="true" tabindex="-1"></a><span class="co"># Enforce types &amp; constraints</span></span>
-<span id="cb21-6"><a href="" aria-hidden="true" tabindex="-1"></a><span class="ex">data-dict</span> validate-data data-dict.yaml</span>
-<span id="cb21-7"><a href="" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb21-8"><a href="" aria-hidden="true" tabindex="-1"></a><span class="co"># Build browsable HTML docs</span></span>
-<span id="cb21-9"><a href="" aria-hidden="true" tabindex="-1"></a><span class="ex">data-dict</span> render-spec data-dict.yaml</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-<p>See <code>data-dict.tidyverse.org</code> (<code>datadict</code> on CRAN).</p>
-</div></div>
-</section>
-<section id="why-this-stack-supercharges-reproducibility-ai-agents" class="slide level2">
-<h2>Why This Stack Supercharges Reproducibility &amp; AI Agents</h2>
-<div class="columns">
-<div class="column" style="width:50%;">
-<h3 id="reproducible-science">Reproducible Science</h3>
-<ul>
-<li><code>targets</code> + Parquet + DuckDB gives fast incremental builds, explicit types, zero-side-effect queries, and project-relative paths</li>
-<li>The exact same Parquet files work identically in R, Python, and SQL</li>
-</ul>
-</div><div class="column" style="width:50%;">
-<h3 id="ai-agents-posit-assistant-copilot">AI Agents (Posit Assistant, Copilot)</h3>
-<ul>
-<li>Agents inspect schemas cheaply (<code>DESCRIBE SELECT * FROM read_parquet(...)</code>) without loading gigabytes into R</li>
-<li><code>data-dict.yaml</code> documents units, UTC conventions, and QA codes (<code>exclude_tooDeep</code>, <code>exclude_tooLong_dive</code>) so agents stop guessing</li>
+<li>Agents inspect schemas &amp; bounds in milliseconds (<code>DESCRIBE</code>, <code>SUMMARIZE</code>) <strong>without loading gigabytes into R RAM</strong> or overflowing context</li>
+<li>Pairing Parquet with <code>data-dict.yaml</code> tells agents exact units, UTC conventions, and QA filters</li>
 </ul>
 </div></div>
 </section>
-<section id="starter-project-blueprint-next-steps" class="slide level2">
-<h2>Starter Project Blueprint &amp; Next Steps</h2>
-<div class="columns">
-<div class="column" style="width:56%;">
-<pre class="text"><code>akhs-aleutian-dive/
+<section id="starter-project-blueprint" class="slide level2">
+<h2>Starter Project Blueprint</h2>
+<pre class="text"><code>my-fisheries-or-mammal-project/
 ├── R/
-│   ├── 01_csv_to_parquet.R  # CSV/DB -&gt; data/parquet/
-│   └── 02_query_helpers.R   # DuckDB + dbplyr helpers
-├── data/parquet/            # Partitioned Parquet (local or gs://)
-├── data-dict.yaml           # Living schema + biological metadata
-├── analysis.qmd             # Quarto report querying DuckDB lazily
+│   ├── 01_ingest_parquet.R  # CSV or Oracle/PG -&gt; Parquet
+│   └── 02_duckdb_queries.R  # Reusable dbplyr functions
+├── data/parquet/            # Partitioned Parquet (or gs://)
+├── data-dict.yaml           # Units, QA codes &amp; constraints
+├── report.qmd               # Quarto analysis &amp; ggplots
 └── _targets.R               # Optional reproducible pipeline</code></pre>
-</div><div class="column" style="width:44%;">
-<p><strong>Try it this week:</strong></p>
-<ol type="1">
-<li>Open a <code>.csv</code> or <code>.parquet</code> in Positron’s <strong>Data Explorer</strong></li>
-<li>Convert one heavy file with DuckDB <code>COPY ... (FORMAT PARQUET, COMPRESSION ZSTD)</code> or <code>arrow::write_parquet()</code></li>
-<li>Replace a slow <code>readRDS()</code> / <code>read_csv()</code> call with <code>tbl(con, "read_parquet(...)")</code></li>
-</ol>
-</div></div>
 <div class="compact-resources">
-<p><strong>Resources:</strong> <code>arrow.apache.org</code> · <code>duckdb.org</code> · <code>data-dict.tidyverse.org</code> · <code>positron.posit.co</code></p>
+<p><strong>Docs &amp; Guides:</strong></p>
+<ul>
+<li>https://arrow.apache.org/docs/r/</li>
+<li>https://duckdb.org/docs/api/r</li>
+<li>https://data-dict.tidyverse.org</li>
+<li>https://positron.posit.co</li>
+</ul>
 </div>
 
 </section></section>
     </div>
   <div class="quarto-auto-generated-content" style="display: none;">
 <div class="footer footer-default">
-<p>NMFS Alaska / North Pacific R User Group — Parquet &amp; DuckDB in R</p>
+<p>NMFS Open Science R User Group — Parquet &amp; DuckDB in R</p>
 </div>
 </div></div>
 

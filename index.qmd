@@ -1,8 +1,8 @@
 ---
-title: "Modern Tabular Workflows in R"
-subtitle: "Apache Parquet & DuckDB for Marine Mammal and Fisheries Science"
-author: "NMFS Alaska / North Pacific R User Group"
-date: today
+title: "Parquet files & DuckDB Workflows for Tabular Data in R"
+subtitle: "Adding Marine Mammals and Fish to the Duck Pond"
+author: "NMFS Open Science - R User Group"
+date: "01 December 2026"
 format:
   revealjs:
     theme: [default, styles.scss]
@@ -11,7 +11,7 @@ format:
     margin: 0.08
     slide-number: c/t
     center-title-slide: false
-    footer: "NMFS Alaska / North Pacific R User Group — Parquet & DuckDB in R"
+    footer: "NMFS Open Science R User Group — Parquet & DuckDB in R"
     code-copy: true
     code-overflow: wrap
     code-line-numbers: false
@@ -41,313 +41,368 @@ library(ggplot2)
 library(sf)
 library(geoarrow)
 library(tidyr)
+library(readr)
 library(here)
 
 source(here::here("R", "prepare_aleutian_data.R"))
 prepare_aleutian_data()
 ```
 
-## Why Are We Talking About File Formats?
+## Why Bother? --  `.csv`, `.rds`, and `.RData` are fine!
 
-Our datasets outgrew `read.csv()` and `load(".RData")` years ago.
+Most of us learned R when datasets fit comfortably in `read_csv()` -- or, gasp!, Excel.
 
-- **Telemetry, acoustics, survey hauls:** millions of rows, hierarchical events, spatial geometries
-- **Compute is shifting:** on-premise servers $\rightarrow$ Google Cloud (GCP / GCS buckets)
-- **Tools are shifting:** RStudio $\rightarrow$ Positron, plus AI coding assistants
+- **Data grew:** modern data collection routinely span millions of rows, nested events, and spatial geometries
+- **Infrastructure changes:** Local network drives $\rightarrow$ Google Cloud Storage (`gs://` buckets)
+- **Open data responsibilities:** CSV an other formats lack data typing & metadata
+- **Tooling and workflows evolving:** RStudio $\rightarrow$ Positron, paired with AI coding assistants
 
 ::: {.callout-note}
-**Goal for today (30 min):** Leave ready to start an R project that writes Parquet files and queries them rapidly with DuckDB.
+**Objective for Today:** Inspire you to start your next R project with data stored as **Parquet** and lean on **DuckDB** for data queries and key analysis steps.
 :::
 
-## The Pain with CSV, `.rds`, and `.RData`
+## What's New w/ Parquet & DuckDB
 
-| Format | Pain point at scale |
-| --- | --- |
-| **CSV** | Slow text parsing; fragile type guessing (`NA`s turn numeric columns into text); must scan all rows; no nested or spatial types |
-| **`.rds` / `.RData`** | R-only binary; must deserialize the *entire* object into RAM; `.RData` pollutes the global environment |
-
-When you only need `sex`, `age_class`, and `depth_max` for QA-valid dives, reading a 286 MB CSV or `.rds` still pays the full I/O and memory cost.
-
-## Today's Stack at a Glance
 
 ```{mermaid}
 %%| echo: false
 %%| fig-width: 11.5
-flowchart LR
-  SRC["Source Data<br/>(CSV, Oracle, PG)"] -->|"DuckDB / arrow"| PQ["Parquet Data Lake<br/>(Local or gs://)"]
-  PQ -->|"Zero-copy scan"| DUCK["DuckDB Engine<br/>(SQL or dbplyr)"]
-  PQ -->|"Direct preview"| POS["Positron<br/>Data Explorer"]
-  DUCK -->|"Small summary"| R["R / ggplot2<br/>& Quarto"]
-  DD["data-dict.yaml"] -.->|"Validates &<br/>documents"| PQ
+%%| fig-height: 3.9
+%%{init: {'themeVariables': {'fontSize': '20px'}, 'flowchart': {'wrappingWidth': 300}}}%%
+flowchart TB
+  subgraph TRAD["Traditional R Workflow — Load Everything into RAM First"]
+    direction LR
+    T1["CSV or .rds File<br/>(All 1.75M rows × 23 cols)"] -->|"Unpack entire file"| T2["Full Data Frame in R RAM"] -->|"dplyr::filter()"| T3["Plot or Model"]
+  end
+
+  subgraph MOD["Parquet + DuckDB Workflow — Scan Selectively Before R"]
+    direction LR
+    M1["Parquet Storage<br/>(Local disk or gs://)"] -->|"Read ONLY needed<br/>columns & row chunks"| M2["DuckDB Engine<br/>(dbplyr or SQL)"] -->|"collect() small summary"| M3["R / ggplot2 /<br/>mgcv / Quarto"]
+  end
+
+  TRAD ~~~ MOD
 ```
 
-## Our Running Example: Aleutian Harbor Seal Dives
+- **Parquet (file format):** Local project data on disk or cloud storage—replaces `.csv` and `.rds`
+- **DuckDB (query engine):** Query engine inside R w/ native reads of Parquet—only loads what's needed
 
-Real NMFS Alaska biologger telemetry from `akhs-aleutian-dive` (**75 harbor seal tags**, Aleutian Islands, 2014–2017):
+## Running Example: Aleutian Harbor Seal Telemetry
+
+Biologger data from **75 harbor seal deployments** across the Aleutian Islands:
 
 :::: {.columns}
 
 ::: {.column width="52%"}
-- **1,749,363 total rows** (23 columns)
+- **1,749,363 rows $\times$ 23 columns**
 - **532,715 dives** (`dive_start`, `dive_mid`, `dive_end`)
-- **151k Argos & FastGPS fixes**, capture/release points, and hourly haulout records
+- **151k Argos & FastGPS locations**, capture/release points across `180°`, and haulout summaries
 :::
 
 ::: {.column width="48%"}
-Stored locally in gitignored `data/` three ways:
+Same dataset stored three ways in `data/`:
 
-- `data/raw/AleutianPv_DiveData4analysis.csv` (**286 MB**)
-- `data/raw/AleutianPv_DiveData4analysis.rds` (**14 MB**)
-- `data/parquet/aleutian_dives.parquet` (**16 MB**) & `dive_data_parquet/` (75 `deployid=.../` partitions)
+- **CSV:** `285.5 MB` (`AleutianPv_DiveData4analysis.csv`)
+- **RDS:** `14.1 MB` (`AleutianPv_DiveData4analysis.rds`)
+- **Parquet:** `16.5 MB` single file (or `75` per-tag files)
 :::
 
 ::::
 
 # Part 1: Apache Parquet {background-color="#003366"}
 
-## Where Parquet Came From
+Very fast, compressed, strictly typed tabular storage—open format supported across all major programming languages
 
-- **2013:** Developed by Twitter and Cloudera, inspired by Google's *Dremel* paper on nested columnar storage
-- **Design goal:** An open, language-neutral format built for *analytical* reads (scan 4 columns across millions of rows) rather than row-by-row editing
-- Now the standard storage layer across R (`arrow`, `nanoparquet`), Python (`polars`, `pandas`, `pyarrow`), DuckDB, Spark, and BigQuery
+## The History of Parquet (not floors)
 
-## Why Columnar Storage Changes Everything
+- **Origin Story:** Co-developed by Twitter and Cloudera (inspired by Google's *Dremel* system) and open-sourced under the Apache Software Foundation in 2013. Really took off in last 3-5 years w/ cloud infrastructure
+- **The problem:** CSVs inefficient at parsing text and data types are lost. Central database requires administrative overhead and restricted access. Not cloud optimized and egress costs add up
+- **The design:** An open source, language-neutral **write-once, read-many** file format engineered for analytical queries across R, Python, SQL, and optimized for cloud object storage
 
-Row-oriented formats (CSV, SQLite) store record 1, then record 2, then record 3. **Parquet** groups rows into chunks (*row groups*) and stores each column contiguously.
-
-- **Column projection:** Read only the columns your query touches
-- **Predicate pushdown:** Skip entire row groups using stored `min`/`max` statistics
-- **Better compression:** Similar values sit next to each other (dictionary + RLE + Zstd)
-- **Strict types:** Dates, timestamps, doubles, lists, and structs stay intact
-
-## Benchmark: CSV vs. `.rds` vs. Parquet + DuckDB {.smaller-code}
-
-Mean `depth_max` by `sex` and `age_class` across QA-valid dive midpoints (**1.75M rows**):
-
-```{r}
-#| label: benchmark-formats
-csv_path <- "data/raw/AleutianPv_DiveData4analysis.csv"
-rds_path <- "data/raw/AleutianPv_DiveData4analysis.rds"
-pq_path  <- "data/parquet/aleutian_dives.parquet"
-sizes_mb <- round(file.size(c(csv_path, rds_path, pq_path)) / 1024^2, 2)
-
-summarise_dives <- function(x) {
-  x |>
-    filter(dt_type == "dive_mid", qa_status == "include") |>
-    summarise(mean_depth = mean(depth_max, na.rm = TRUE), .by = c(sex, age_class))
-}
-
-t_csv <- system.time(
-  readr::read_csv(
-    csv_path, col_select = c(sex, age_class, dt_type, qa_status, depth_max),
-    show_col_types = FALSE
-  ) |> summarise_dives()
-)[["elapsed"]]
-
-t_rds <- system.time(readRDS(rds_path) |> summarise_dives())[["elapsed"]]
-
-con <- dbConnect(duckdb())
-t_duck <- system.time(
-  tbl(con, sprintf("read_parquet('%s')", pq_path)) |> summarise_dives() |> collect()
-)[["elapsed"]]
-dbDisconnect(con, shutdown = TRUE)
-```
-
-## Benchmark Results (1.75M Rows, 75 Tags)
-
-```{r}
-#| label: benchmark-table
-#| echo: false
-tibble::tibble(
-  Format = c("CSV (readr)", "RDS (gzip)", "Parquet (zstd) + DuckDB"),
-  `Size (MB)` = sizes_mb,
-  `Query Time (s)` = round(c(t_csv, t_rds, t_duck), 3),
-  `Cross-Language` = c("Yes (untyped)", "No (R only)", "Yes (typed)"),
-  `Reads Only Needed Cols/Rows` = c("Partial (cols)", "No (full RAM)", "Yes (cols + row groups)")
-) |>
-  knitr::kable()
-```
-
-::: {.callout-tip}
-`RDS` shrinks the 286 MB CSV to ~14 MB, but forces R to deserialize all 1.75M rows and 23 columns into memory. Parquet + DuckDB matches that tiny footprint while scanning only 5 columns and qualifying row groups in milliseconds.
+::: {.callout-note}
+Parquet is built for **analytical scans** (reading 4 columns across 2 million rows), not cell-by-cell spreadsheet editing. There's still a time & place for Excel and Google Sheets
 :::
 
-## Creating Partitioned Parquet with Strict Types
+## Why Columnar Storage Is So Fast
 
-Convert a large CSV straight to **Hive-partitioned** Parquet out-of-core in DuckDB (or use `arrow::write_parquet()` / `arrow::write_dataset()` from an R data frame):
+CSV stores data **row by row**; Parquet splits rows into **Row Groups** and stores each column contiguously with summary metadata in a footer:
+
+```{mermaid}
+%%| echo: false
+%%| fig-width: 11.5
+%%| fig-height: 3.4
+%%{init: {'themeVariables': {'fontSize': '20px'}, 'flowchart': {'wrappingWidth': 320}}}%%
+flowchart TB
+  subgraph CSV["CSV: Row-by-Row Text (Must Scan All 23 Columns)"]
+    direction LR
+    R1["Row 1: id, sex, ..., depth"] --> R2["Row 2: id, sex, ..., depth"] --> R3["Row N: id, sex, ..., depth"]
+  end
+
+  subgraph PQ["Parquet: Columnar Chunks + Footer Metadata"]
+    direction LR
+    C1["Col: deployid"] --- C2["Col: dt_type"] --- C3["Col: depth_max"] --> FT["Footer: Types + min/max stats<br/>(Skips unused cols & row groups)"]
+  end
+
+  CSV ~~~ PQ
+```
+
+- **Only needed columns:** Only read columns in your `select()`
+- **Predicate filtering:** Use `min`/`max` ranges to skip entire chunks that fail your `filter()`
+
+## Comparing CSV, `.rds` / `.RData`, and Parquet
+
+| Feature | `.csv` | `.rds` / `.RData` | `.parquet` |
+| --- | --- | --- | --- |
+| **Disk footprint** | Large (`286 MB`) | Small (`14 MB`) | Small (`16.5 MB`) |
+| **Preserves column types** | No (text guessing) | Yes (R types) | Yes (strict binary schema) |
+| **Read 3 of 23 columns** | Partial (still scans lines) | No (loads whole object) | **Yes (reads only 3 chunks)** |
+| **Skip unneeded rows on disk** | No | No | **Yes (row-group stats)** |
+| **Works in Python / SQL / GCS** | Yes | No (R-only) | **Yes (universal standard)** |
+
+Parquet gives you the **compact size and type safety of `.rds`** with the **cross-language portability of `.csv`**—without loading the entire table into RAM.
+
+## Creating & Reading a Parquet File in R {.smaller-code}
+
+The `arrow` package gives R clean `write_parquet()` and `read_parquet()` functions that feel just like `readr`:
+
+```{r}
+#| label: first-parquet
+#| output-location: column
+# 1. Read raw CSV once with explicit types
+one_seal <- read_csv(
+  "data/raw/AleutianPv_DiveData4analysis.csv",
+  col_types = cols(
+    dt = "T",
+    timeline_start_dt = "T",
+    depth_min = "d",
+    depth_max = "d",
+    duration_min = "d",
+    duration_max = "d"
+  ),
+  show_col_types = FALSE
+) |>
+  filter(deployid == "PV2014_2001_10A0193")
+
+# 2. Write compressed Parquet
+one_seal_pq <- "data/parquet/one_seal.parquet"
+write_parquet(one_seal, one_seal_pq)
+
+# 3. Read back ONLY needed columns (types intact!)
+read_parquet(
+  one_seal_pq,
+  col_select = c(deployid, dt_type, dt, depth_max)
+) |>
+  filter(dt_type == "dive_mid") |>
+  head(5)
+```
+
+::: {.callout-warning}
+**Why declare `col_types` on CSV import?** Our CSV starts with `Argos` and `capture_location` rows where `depth_max` is `NA`, which can trick CSV type-guessers. Once written to Parquet, `TIMESTAMP` and `DOUBLE` types are locked in permanently.
+:::
+
+## Viewing & Exploring Parquet in Positron
+
+*"If Parquet is binary, how do I eyeball my data without Notepad or Excel?"*
 
 :::: {.columns}
 
-::: {.column width="60%"}
-```{r}
-#| label: write-parquet-example
-#| eval: false
-dbExecute(con, "
-  COPY (
-    SELECT * FROM read_csv_auto(
-      'data/raw/AleutianPv_DiveData4analysis.csv',
-      nullstr = 'NA',
-      types = {
-        'dt': 'TIMESTAMP',
-        'timeline_start_dt': 'TIMESTAMP',
-        'depth_min': 'DOUBLE', 'depth_max': 'DOUBLE',
-        'duration_min': 'DOUBLE', 'duration_max': 'DOUBLE'
-      }
-    )
-  ) TO 'data/parquet/dive_data_parquet' (
-    FORMAT PARQUET, PARTITION_BY (deployid),
-    COMPRESSION ZSTD, OVERWRITE_OR_IGNORE
-  );
-")
-```
+::: {.column width="50%"}
+### In Positron (Zero Code)
+
+Click any `.parquet` file in Positron's **File Explorer** to open it directly in the **Data Explorer**:
+
+- Instant column types, missingness %, and histograms
+- Interactive sorting and filtering across millions of rows
+- Powered by DuckDB under the hood—fast and responsive even when huge
 :::
 
-::: {.column width="40%" .smaller-code}
-::: {.callout-warning}
-**Real-world typing gotcha:** Leading location rows (`Argos`, `capture_location`) have `NA` for dive metrics, so CSV auto-inference can type `depth_max` as `VARCHAR`. Declaring `types` once locks strict `DOUBLE` and `TIMESTAMP` types into Parquet.
-:::
+::: {.column width="50%" .smaller-code}
+### In R (Zero-RAM Schema Check)
+
+`arrow::open_dataset()` reads *only* the Parquet footer in milliseconds:
 
 ```{r}
-#| label: list-partitions
-p <- list.files("data/parquet/dive_data_parquet")
-c(head(p, 3), sprintf("... (%d partitions)", length(p)))
+#| label: inspect-schema
+ds <- open_dataset("data/parquet/aleutian_dives.parquet")
+tibble::tibble(
+  column = names(ds),
+  arrow_type = vapply(
+    ds$schema$fields,
+    \(f) f$type$ToString(),
+    character(1)
+  )
+) |>
+  head(8)
 ```
 :::
 
 ::::
 
-## Nested Parquet Files in R
+## Partitioned Parquet Directories {.smaller-code}
 
-Biologger telemetry is hierarchical: one tag deployment (`deployid`) has thousands of dives. Parquet stores **list-of-struct** columns natively—no need to repeat tag metadata on every row:
+When datasets span multiple surveys, years, or tags, `write_dataset()` splits Parquet into **Hive-style folders** (`column=value/`):
+
+:::: {.columns}
+
+::: {.column width="56%"}
+```{r}
+#| label: write-partitioned-r
+#| eval: false
+# Split automatically into one folder per tag
+open_dataset("data/parquet/aleutian_dives.parquet") |>
+  write_dataset(
+    path = "data/parquet/dive_data_parquet",
+    format = "parquet",
+    partitioning = "deployid"
+  )
+```
+
+- Filtering `deployid == "PV2016_3001_16A0227"` touches **1 folder** and ignores the other 74
+- Adding next year's field season is just dropping new folders in place
+:::
+
+::: {.column width="44%"}
+```{r}
+#| label: show-partitions
+parts <- list.files("data/parquet/dive_data_parquet")
+c(
+  head(parts, 4),
+  sprintf("... (%d tag folders total)", length(parts))
+)
+```
+
+:::
+
+::::
+
+::: {.callout-tip}
+Partition by coarse columns you filter often (`year`, `survey`, `deployid`)—aiming for files in the ~10–500 MB range rather than thousands of tiny 5 KB files.
+:::
+
+## Nested Parquet in R {.smaller-code}
+
+Biologger data is hierarchical: **one seal deployment** has thousands of dives. Parquet natively stores `tidyr::nest()` list-columns without repeating tag metadata on every row:
 
 ```{r}
 #| label: nested-parquet
-nested_dives <- arrow::open_dataset("data/parquet/dive_data_parquet") |>
+#| output-location: column
+nested_dives <- open_dataset(
+  "data/parquet/dive_data_parquet"
+) |>
   filter(
-    deployid %in% c("PV2014_2001_10A0193", "PV2016_3001_16A0227"),
-    dt_type == "dive_mid", qa_status == "include"
+    deployid %in%
+      c(
+        "PV2014_2001_10A0193",
+        "PV2016_3001_16A0227"
+      ),
+    dt_type == "dive_mid",
+    qa_status == "include"
   ) |>
-  select(deployid, sex, age_class, tbl_identifier, dt, shape, depth_max) |>
+  select(deployid, sex, age_class, dt, depth_max) |>
   collect() |>
   slice_min(dt, n = 2, by = deployid) |>
-  tidyr::nest(dives = c(tbl_identifier, dt, shape, depth_max))
+  nest(dives = c(dt, depth_max))
 
-nested_path <- "data/parquet/aleutian_dives_nested.parquet"
-arrow::write_parquet(nested_dives, nested_path)
-arrow::read_parquet(nested_path) |> tidyr::unnest(dives)
+nested_pq <- "data/parquet/aleutian_dives_nested.parquet"
+write_parquet(nested_dives, nested_pq)
+
+# List-column survives round-trip on disk!
+read_parquet(nested_pq)
 ```
 
 ## Spatial Data in Parquet (GeoParquet) {.smaller-code}
 
-Project all **75 Aleutian capture locations** (173.9°E–178.7°W across the **180° antimeridian**) to **Alaska Albers (`EPSG:3338`)** and store geometry + CRS in Parquet:
+Aleutian deployments span across the **180° antimeridian**. Unlike CSV, **GeoParquet** (`sf` + `geoarrow`) preserves projected geometry and CRS (**Alaska Albers `EPSG:3338`**) inside the file:
 
 ```{r}
 #| label: geoparquet
-captures_sf <- arrow::open_dataset("data/parquet/dive_data_parquet") |>
-  filter(dt_type == "capture_location", !is.na(latitude), !is.na(longitude)) |>
+#| output-location: column
+captures_sf <- open_dataset(
+  "data/parquet/dive_data_parquet"
+) |>
+  filter(
+    dt_type == "capture_location",
+    !is.na(longitude),
+    !is.na(latitude)
+  ) |>
   select(deployid, sex, age_class, longitude, latitude) |>
   collect() |>
   st_as_sf(coords = c("longitude", "latitude"), crs = 4326) |>
   st_transform(3338)
 
-geo_path <- "data/parquet/aleutian_captures_geo.parquet"
-arrow::as_arrow_table(
-  mutate(st_drop_geometry(captures_sf), geom = geoarrow::as_geoarrow_vctr(st_geometry(captures_sf)))
+geo_pq <- "data/parquet/aleutian_captures_geo.parquet"
+as_arrow_table(
+  mutate(
+    st_drop_geometry(captures_sf),
+    geom = as_geoarrow_vctr(st_geometry(captures_sf))
+  )
 ) |>
-  arrow::write_parquet(geo_path)
+  write_parquet(geo_pq)
 
-arrow::read_parquet(geo_path, as_data_frame = FALSE) |> st_as_sf() |> print(n = 3)
+read_parquet(geo_pq, as_data_frame = FALSE) |>
+  st_as_sf() |>
+  select(deployid, sex, geom) |>
+  head(4)
 ```
-
-## Exploring Parquet in Positron & What About `arrow`?
-
-:::: {.columns}
-
-::: {.column width="50%"}
-### Positron Data Explorer
-
-Click any `.parquet` file in the File Explorer to open it directly (powered by DuckDB under the hood):
-
-- Inspect column histograms, missingness, and summary stats without writing code
-- Apply ephemeral filters/sorts, or click **Import Data** to generate starter R/Python code
-:::
-
-::: {.column width="50%"}
-### `arrow` vs. `duckdb`
-
-- Use **`arrow`** for reading/writing Parquet, partitioned datasets, and zero-copy Arrow tables
-- Use **`duckdb`** for SQL, complex joins, window functions, and larger-than-RAM aggregations
-- Share memory with zero copying via `arrow::to_duckdb()` and `arrow::to_arrow()`
-:::
-
-::::
 
 # Part 2: DuckDB {background-color="#003366"}
 
-## Where DuckDB Came From
+An embedded analytical database engine inside R
+-- with a name that's fun!
 
-- **2019:** Created at CWI (Centrum Wiskunde & Informatica) in Amsterdam by Hannes Mühleisen and Mark Raasveldt
-- **Design goal:** *"SQLite for analytics"* — an embedded, in-process columnar OLAP engine
-- **Zero infrastructure:** Runs inside your R session as a C++ library; no server, daemon, port, or DBA required
+## Where DuckDB Came From & How It Compares
 
-## How DuckDB Compares to Enterprise & Local DBs
+Created in **2019** by Hannes Mühleisen and Mark Raasveldt at CWI (Netherlands) as **"SQLite for analytics"**—running directly inside your R session with zero server setup.
 
-| Database | Architecture | Best At | NMFS Role |
+| System | Architecture | Optimized For | Role at NMFS |
 | --- | --- | --- | --- |
-| **SQLite** | Embedded, row-oriented | App state, single-row lookups | Local configs / small apps |
-| **PostgreSQL** | Client-server (OLTP) | Multi-user concurrent writes, auth | Authoritative lab/program DBs |
-| **Oracle** | Enterprise server | Institutional compliance, ERP/catch data | Agency-wide source of truth |
-| **DuckDB** | Embedded, columnar (OLAP) | Fast aggregations on Parquet & tables | **Your project analytics engine** |
+| **PostgreSQL** | Client-server (OLTP) | Multi-user writes, permissions | Authoritative program databases |
+| **Oracle** | Enterprise server | Agency compliance, catch/survey records | Institutional source of truth |
+| **DuckDB** | **Embedded, columnar (OLAP)** | **Fast analytical scans & joins** | **Your R project's local/cloud engine** |
 
-## Installing & Connecting to DuckDB in R
+## Installing DuckDB & Querying Parquet Directly {.smaller-code}
 
-In R, DuckDB is just a standard CRAN package (no separate system installer):
+No database server, port, or IT ticket—`duckdb` installs like any CRAN package:
 
 ```{r}
 #| label: install-duckdb
 #| eval: false
-install.packages("duckdb") # or use Positron's Packages pane / pak::pak("duckdb")
+install.packages("duckdb") # or install via Positron's Packages pane
 ```
 
-Connect to an in-memory database (stateless, ideal for querying Parquet) or a `.duckdb` file:
+Point DuckDB directly at our **75 partitioned Parquet files**—no `CREATE TABLE` or import step needed:
 
 ```{r}
-#| label: connect-duckdb
+#| label: connect-and-query-sql
+#| output-location: column
 con <- dbConnect(duckdb())
-dbGetQuery(con, "SELECT version() AS duckdb_version")
-```
-
-::: {.callout-tip}
-Positron's **Data Connections** sidebar also includes a built-in DuckDB driver to browse `.duckdb` tables and preview views directly in the Data Explorer.
-:::
-
-## Querying Parquet Directly from DuckDB
-
-No `CREATE TABLE` or import step needed—point DuckDB straight at all 75 deployment-partitioned Parquet files:
-
-```{r}
-#| label: query-parquet-sql
 part_glob <- "data/parquet/dive_data_parquet/**/*.parquet"
 
-dbGetQuery(con, sprintf("
+dbGetQuery(
+  con,
+  sprintf(
+    "
   SELECT
     sex, age_class,
     COUNT(DISTINCT deployid) AS n_tags,
     COUNT(*) AS n_dives,
-    ROUND(MEDIAN(depth_max), 1) AS median_depth_m
+    ROUND(MEDIAN(depth_max), 1) AS med_depth_m
   FROM read_parquet('%s', hive_partitioning = true)
-  WHERE dt_type = 'dive_mid' AND qa_status = 'include'
+  WHERE dt_type = 'dive_mid'
+    AND qa_status = 'include'
   GROUP BY sex, age_class
   ORDER BY sex, age_class
-", part_glob))
+",
+    part_glob
+  )
+)
 ```
 
-## Complex Queries: DuckDB + `dbplyr` (Keep Your Tidyverse) {.smaller-code}
+## Keep Your Tidyverse: DuckDB + `dbplyr` {.smaller-code}
 
-Write standard tidyverse verbs—`dbplyr` translates them into DuckDB SQL lazily and only pulls results into R when you call `collect()`:
+Prefer `dplyr` over SQL? Wrap `read_parquet()` with `tbl(con, ...)`—`dbplyr` translates your R verbs into lazy DuckDB SQL and only pulls rows into R when you call `collect()`:
 
 ```{r}
-#| label: dbplyr-query
+#| label: dbplyr-lazy
 #| output-location: column
 dives_tbl <- tbl(
   con,
@@ -358,165 +413,341 @@ dives_tbl <- tbl(
   ))
 )
 
-tag_summary <- dives_tbl |>
+# Lazy pipeline: zero dive rows pulled into R!
+deep_tags <- dives_tbl |>
   filter(
     dt_type == "dive_mid",
     qa_status == "include"
   ) |>
-  group_by(deployid, sex, age_class) |>
   summarise(
     n_dives = n(),
-    p95_depth_m = quantile(
-      depth_max, 0.95, na.rm = TRUE
-    ),
-    .groups = "drop"
+    p95_depth_m = quantile(depth_max, 0.95, na.rm = TRUE),
+    .by = c(deployid, sex, age_class)
   ) |>
-  arrange(desc(p95_depth_m))
+  slice_max(p95_depth_m, n = 5)
 
-show_query(tag_summary)
+# Inspect generated SQL, or collect() to a tibble
+collect(deep_tags)
 ```
+
+::: {.callout-tip}
+Use **`dbplyr`** for everyday filtering, summaries, and reusable R functions; drop into **SQL** when you want DuckDB specialties and advanced SQL Analysis.
+:::
+
+## Bonus Superpower: Stream CSV $\rightarrow$ Parquet
+
+What if a raw CSV (`10+ GB`) is too big to load into R with `read_csv()`? DuckDB streams CSV straight to partitioned Parquet on disk without touching R memory:
+
+```{r}
+#| label: duckdb-csv-to-parquet
+#| eval: false
+dbExecute(
+  con,
+  "
+  COPY (
+    SELECT * FROM read_csv_auto(
+      'data/raw/AleutianPv_DiveData4analysis.csv',
+      nullstr = 'NA',
+      types = {
+        'dt': 'TIMESTAMP', 'timeline_start_dt': 'TIMESTAMP',
+        'depth_min': 'DOUBLE', 'depth_max': 'DOUBLE',
+        'duration_min': 'DOUBLE', 'duration_max': 'DOUBLE'
+      }
+    )
+  ) TO 'data/parquet/dive_data_parquet' (
+    FORMAT PARQUET, PARTITION_BY (deployid), COMPRESSION ZSTD, OVERWRITE_OR_IGNORE
+  );
+"
+)
+```
+
+## Benchmark: 1.75M Rows Across Formats {.smaller-code}
+
+Task: Filter `1,749,363` records to `532,703` QA-valid dive midpoints and compute mean `depth_max` by `sex` and `age_class`:
+
+:::: {.columns}
+
+::: {.column width="44%"}
+```{r}
+#| label: run-benchmark
+csv_p <- "data/raw/AleutianPv_DiveData4analysis.csv"
+rds_p <- "data/raw/AleutianPv_DiveData4analysis.rds"
+pq_p <- "data/parquet/aleutian_dives.parquet"
+
+summarize_fn <- function(x) {
+  x |>
+    filter(dt_type == "dive_mid", qa_status == "include") |>
+    summarise(
+      m = mean(depth_max, na.rm = TRUE),
+      .by = c(sex, age_class)
+    )
+}
+
+t_csv <- system.time(
+  read_csv(
+    csv_p,
+    show_col_types = FALSE,
+    col_select = c(sex, age_class, dt_type, qa_status, depth_max)
+  ) |>
+    summarize_fn()
+)[["elapsed"]]
+
+t_rds <- system.time(
+  readRDS(rds_p) |> summarize_fn()
+)[["elapsed"]]
+
+t_arr <- system.time(
+  open_dataset(pq_p) |> summarize_fn() |> collect()
+)[["elapsed"]]
+
+t_dck <- system.time(
+  tbl(con, sprintf("read_parquet('%s')", pq_p)) |>
+    summarize_fn() |>
+    collect()
+)[["elapsed"]]
+```
+:::
+
+::: {.column width="56%"}
+```{r}
+#| label: plot-benchmark
+#| echo: false
+#| fig-width: 7.2
+#| fig-height: 4.8
+sz <- file.size(c(pq_p, pq_p, csv_p, rds_p)) / 1024^2
+
+tibble::tibble(
+  format = factor(
+    c("Parquet + DuckDB", "Parquet + arrow", "CSV (readr)", "RDS (readRDS)"),
+    levels = c(
+      "RDS (readRDS)",
+      "CSV (readr)",
+      "Parquet + arrow",
+      "Parquet + DuckDB"
+    )
+  ),
+  `Disk Size (MB)` = sz,
+  `Query Time (sec)` = c(t_dck, t_arr, t_csv, t_rds)
+) |>
+  pivot_longer(
+    cols = c(`Disk Size (MB)`, `Query Time (sec)`),
+    names_to = "metric",
+    values_to = "value"
+  ) |>
+  mutate(
+    lbl = if_else(
+      metric == "Disk Size (MB)",
+      sprintf("%.1f MB", value),
+      sprintf("%.2f s", value)
+    )
+  ) |>
+  ggplot(aes(x = value, y = format)) +
+  geom_col(width = 0.56) +
+  geom_text(aes(label = lbl), hjust = -0.1, size = 3.9) +
+  facet_wrap(~metric, scales = "free_x") +
+  scale_x_continuous(expand = expansion(mult = c(0, 0.42))) +
+  labs(
+    x = NULL,
+    y = NULL,
+    title = "RDS Shrinks Disk Size—Parquet Shrinks Both Size & Time",
+    subtitle = "readRDS() must unpack all 1.75M × 23 cells into RAM before filtering"
+  ) +
+  theme_minimal(base_size = 13) +
+  theme(
+    plot.title.position = "plot",
+    panel.spacing.x = grid::unit(1.8, "lines"),
+    panel.grid.major.y = element_blank(),
+    panel.grid.minor = element_blank(),
+    strip.text = element_text(face = "bold", size = 12)
+  )
+```
+:::
+
+::::
 
 ## Aggregate in DuckDB, Plot in `ggplot2` {.smaller-code}
 
-Push the 532k-dive aggregation into DuckDB for **per-tag medians**, `collect()` 75 rows, and plot in `ggplot2`:
+Summarize **532,703 dives** inside DuckDB, `collect()` just **75 rows** into R, and visualize ontogenetic dive capacity in `ggplot2`:
 
 ```{r}
-#| label: plot-duckdb-summary
+#| label: plot-dive-profiles
 #| output-location: column
+#| fig-width: 6.8
+#| fig-height: 4.9
 dives_tbl |>
-  filter(dt_type == "dive_mid",
-         qa_status == "include") |>
+  filter(
+    dt_type == "dive_mid",
+    qa_status == "include"
+  ) |>
   summarise(
-    med_depth = median(depth_max, na.rm = TRUE),
     n_dives = n(),
+    med_depth_m = median(depth_max, na.rm = TRUE),
+    med_dur_min = median(duration_max, na.rm = TRUE) / 60,
     .by = c(deployid, sex, age_class)
   ) |>
   collect() |>
-  mutate(age_class = factor(
-    age_class,
-    c("Young of year", "Subadult", "Adult")
-  )) |>
-  ggplot(aes(med_depth, age_class)) +
-  geom_boxplot(outlier.shape = NA, width = 0.45) +
-  geom_point(
-    aes(size = n_dives), alpha = 0.65,
-    position = position_jitter(height = 0.14, seed = 4817)
+  mutate(
+    age_class = factor(
+      age_class,
+      c("Young of year", "Subadult", "Adult")
+    )
+  ) |>
+  ggplot(aes(
+    x = med_depth_m,
+    y = med_dur_min,
+    color = sex,
+    size = n_dives
+  )) +
+  geom_point(alpha = 0.78) +
+  facet_wrap(~age_class) +
+  scale_color_manual(
+    values = c("Female" = "#006699", "Male" = "#D55E00")
   ) +
-  facet_wrap(~ sex) +
+  scale_size_continuous(
+    breaks = c(5000, 15000, 25000),
+    labels = c("5k", "15k", "25k")
+  ) +
   labs(
-    x = "Per-tag median max dive depth (m)", y = NULL,
+    x = "Per-tag median max depth (m)",
+    y = "Per-tag median duration (min)",
+    color = "Sex",
     size = "Valid dives",
-    title = "Aleutian Harbor Seal Dive Depth",
-    subtitle = "75 tags, 532,703 QA-valid dives"
+    title = "Harbor Seal Dive Depth vs. Duration",
+    subtitle = "75 tags summarized from 532,703 dives"
   ) +
-  theme_minimal(base_size = 13) +
-  theme(legend.position = "bottom")
+  theme_minimal(base_size = 12.5) +
+  theme(
+    plot.title.position = "plot",
+    legend.position = "bottom",
+    panel.grid.minor = element_blank(),
+    strip.text = element_text(face = "bold")
+  )
 ```
 
 ```{r}
-#| label: close-con
+#| label: close-duckdb
 #| include: false
 dbDisconnect(con, shutdown = TRUE)
 ```
 
 ## Spatial SQL in DuckDB
 
-DuckDB's `spatial` extension brings PostGIS-style geometry functions (`ST_Point`, `ST_Transform`, `ST_Intersects`) directly into SQL—querying GeoParquet files with zero database setup:
+DuckDB's `spatial` extension brings PostGIS-style geometry functions (`ST_Point`, `ST_Transform`, `ST_Intersects`, `ST_Distance`) directly to GeoParquet files:
 
 ```{r}
 #| label: duckdb-spatial
 #| eval: false
 dbExecute(con, "INSTALL spatial; LOAD spatial;")
-dbGetQuery(con, "
+
+# Filter Alaska Albers (EPSG:3338) capture points by bounding box in SQL
+dbGetQuery(
+  con,
+  "
   SELECT sex, age_class, COUNT(*) AS n_captures
   FROM read_parquet('data/parquet/aleutian_captures_geo.parquet')
   WHERE ST_Intersects(geom, ST_MakeEnvelope(-1800000, 400000, -1000000, 900000))
   GROUP BY sex, age_class
-")
+"
+)
 ```
 
 ::: {.callout-note}
-Use `sf` + `geoarrow` when you need full R spatial modeling/plotting, and DuckDB `spatial` when filtering millions of points or running bounding-box / polygon joins before pulling results into R.
+**Rule of thumb:** Use DuckDB `spatial` to filter millions of telemetry fixes or run polygon joins out-of-core; pull the filtered subset into **`sf`** / **`terra`** for projections, rasters, and cartography.
 :::
 
-## Parquet Data Lake vs. `.duckdb` File
 
-| Choose a Parquet Data Lake when... | Choose a `.duckdb` file when... |
-| --- | --- |
-| Sharing data across R, Python, Spark, or GCS | One analyst/project needs fast local joins & views |
-| Appending new deployments/years as partitions | Materializing cleaned intermediate tables |
-| Using Positron Data Explorer directly on files | You want views, macros, and indexes in one file |
-| Archiving immutable snapshots in object storage | Working iteratively on a single-file project DB |
+# Part 3: Real-World NMFS Workflows {background-color="#003366"}
 
-::: {.callout-tip}
-You can combine both: store canonical inputs as partitioned Parquet files and create lightweight views inside a project `.duckdb` file that query them on the fly.
-:::
+Enterprise databases, Google Cloud (`gs://`), documentation & AI agents
 
-# Part 3: Cloud, Enterprise, Docs & Agents {background-color="#003366"}
+## "All My Data Is in Oracle or PostgreSQL—Do I Need This?"
 
-## "All My Data Is in Oracle / PostgreSQL—Do I Need This?"
+**Yes—as a fast, reproducible project cache rather than a replacement.**
 
-**Yes—as a local/cloud analytical cache, not a replacement.**
-
-1. Keep Oracle / PostgreSQL as the **authoritative source of truth**
-2. Write one reproducible R function that pulls your scoped extract and saves a dated/partitioned Parquet snapshot
-3. Run all exploratory plots, `targets` pipelines, and models locally against DuckDB + Parquet without repeatedly taxing production DBs
+```{mermaid}
+%%| echo: false
+%%| fig-width: 11.5
+%%| fig-height: 1.5
+%%{init: {'themeVariables': {'fontSize': '20px'}, 'flowchart': {'wrappingWidth': 320}}}%%
+flowchart LR
+  DB["Oracle / PostgreSQL<br/>(Authoritative Source of Truth)"] -->|"1. Scoped R extract<br/>(run on refresh)"| PQ["Local or GCS Parquet<br/>(Immutable Snapshot)"]
+  PQ -->|"2. Sub-second queries<br/>(offline & zero DB load)"| DUCK["DuckDB + R<br/>(EDA, Quarto, targets)"]
+```
 
 ```{r}
-#| label: extract-from-pg
+#| label: pg-snapshot-fn
 #| eval: false
-snapshot_deployments <- function(pg_con, out_dir = here::here("data", "parquet", "dive_data_parquet")) {
+snapshot_project_data <- function(
+  pg_con,
+  out_dir = here::here("data", "parquet", "dive_data_parquet")
+) {
   tbl(pg_con, "pv_behavior_qa") |>
     filter(project == "AleutianPv") |>
     collect() |>
-    arrow::write_dataset(out_dir, format = "parquet", partitioning = "deployid", compression = "zstd")
+    arrow::write_dataset(
+      out_dir,
+      format = "parquet",
+      partitioning = "deployid",
+      compression = "zstd"
+    )
 }
 ```
 
-## Cloud-Ready: Querying GCS Buckets from DuckDB
+## Local to Google Cloud (`gs://`) Without Rewriting Code {.smaller-code}
 
-As NMFS moves data to **GCS (`gs://...`)**, DuckDB's `httpfs` extension queries remote Parquet files via byte-range requests—pulling only needed columns and row groups:
+With DuckDB's `httpfs` extension, switching from local disk to **Google Cloud Storage** only changes the path—predicate pushdown fetches *only* needed byte ranges over HTTPS:
 
 ```{r}
 #| label: gcs-duckdb
 #| eval: false
 dbExecute(con, "INSTALL httpfs; LOAD httpfs;")
 
-# Option A: GCP Application Default Credentials (ADC) / Workload Identity
+# Option A: GCP Application Default Credentials (ADC) / Workbench Workload Identity
 dbExecute(con, "CREATE SECRET gcs_adc (TYPE GCS, PROVIDER CREDENTIAL_CHAIN);")
 
-# Option B: GCS interoperability HMAC / HKEY credentials (via env vars, never hardcoded)
-dbExecute(con, sprintf(
-  "CREATE SECRET gcs_hmac (TYPE GCS, KEY_ID '%s', SECRET '%s');",
-  Sys.getenv("GCS_HMAC_KEY"), Sys.getenv("GCS_HMAC_SECRET")
-))
+# Option B: GCS interoperability HMAC / HKEY keys (via env vars — never hardcoded!)
+dbExecute(
+  con,
+  sprintf(
+    "CREATE SECRET gcs_hmac (TYPE GCS, KEY_ID '%s', SECRET '%s');",
+    Sys.getenv("GCS_HMAC_KEY"),
+    Sys.getenv("GCS_HMAC_SECRET")
+  )
+)
 
+# Exact same dplyr pipeline, now streaming only 2016 partitions from GCS:
 gcs_uri <- "gs://nmfs-ak-telemetry/aleutian-pv/deployid=PV2016_*/*.parquet"
-tbl(con, sql(sprintf(
-  "SELECT * FROM read_parquet('%s', hive_partitioning = true)", gcs_uri
-))) |>
+tbl(
+  con,
+  sql(sprintf(
+    "SELECT * FROM read_parquet('%s', hive_partitioning = true)",
+    gcs_uri
+  ))
+) |>
   filter(dt_type == "dive_mid", qa_status == "include") |>
-  summarise(n_dives = n(), .by = c(sex, age_class)) |>
+  summarise(
+    med_depth_m = median(depth_max, na.rm = TRUE),
+    .by = c(sex, age_class)
+  ) |>
   collect()
 ```
 
-## Documenting Parquet Datasets with Posit's `data-dict`
+## Documenting Parquet with Posit's `data-dict`
 
-Parquet stores column *types*, not ecological meaning (e.g., that `dt` is UTC or what `qa_status` codes mean). Posit's **`data-dict`** pairs a diffable `data-dict.yaml` contract with Parquet files:
+Parquet stores machine types (`DOUBLE`, `TIMESTAMP`), *not* scientific meaning (that `dt` is UTC, `depth_max` is meters, or what QA codes mean). Posit's **`data-dict`** pairs a human- and machine-readable `data-dict.yaml` with Parquet:
 
 :::: {.columns}
 
-::: {.column width="62%"}
+::: {.column width="60%"}
 ```yaml
 name: akhs-aleutian-dive
 tables:
   - name: dive_data
     source: { parquet: data/parquet/aleutian_dives.parquet }
     columns:
-      - name: dt_type
-        type: enum
-        values: [dive_start, dive_mid, dive_end,
-                 Argos, FastGPS, capture_location]
+      - name: dt
+        type: datetime
+        description: Event timestamp (UTC)
       - name: qa_status
         type: enum
         values: [include, exclude_tooDeep, exclude_tooLong_dive]
@@ -527,71 +758,63 @@ tables:
 ```
 :::
 
-::: {.column width="38%"}
+::: {.column width="40%"}
 ```bash
-# Scaffold YAML from Parquet schema
+# 1. Draft YAML from Parquet footer
 data-dict draft \
   data/parquet/aleutian_dives.parquet
 
-# Enforce types & constraints
+# 2. Validate constraints & enums
 data-dict validate-data data-dict.yaml
 
-# Build browsable HTML docs
+# 3. Render HTML data dictionary
 data-dict render-spec data-dict.yaml
 ```
 
-See `data-dict.tidyverse.org` (`datadict` on CRAN).
+Learn more at `data-dict.tidyverse.org` (`datadict` on CRAN).
 :::
 
 ::::
 
-## Why This Stack Supercharges Reproducibility & AI Agents
+## Reproducible Science & AI Coding Assistants
 
 :::: {.columns}
 
 ::: {.column width="50%"}
-### Reproducible Science
+### Reproducible Pipelines
 
-- `targets` + Parquet + DuckDB gives fast incremental builds, explicit types, zero-side-effect queries, and project-relative paths
-- The exact same Parquet files work identically in R, Python, and SQL
+- **`targets` + Parquet + DuckDB:** Fast incremental builds, strict column schemas, project-relative paths
+- **Future-proof & language-agnostic:** Collaborators in Python, R, or SQL read the exact same files without conversion issues
 :::
 
 ::: {.column width="50%"}
-### AI Agents (Posit Assistant, Copilot)
+### AI Agents (Posit Assistant, Copilot, Antigravity)
 
-- Agents inspect schemas cheaply (`DESCRIBE SELECT * FROM read_parquet(...)`) without loading gigabytes into R
-- `data-dict.yaml` documents units, UTC conventions, and QA codes (`exclude_tooDeep`, `exclude_tooLong_dive`) so agents stop guessing
+- Agents inspect schemas & bounds in milliseconds (`DESCRIBE`, `SUMMARIZE`) **without loading gigabytes into R RAM** or overflowing context
+- Pairing Parquet with `data-dict.yaml` tells agents exact units, UTC conventions, and QA filters
 :::
 
 ::::
 
-## Starter Project Blueprint & Next Steps
+## Starter Project Blueprint
 
-:::: {.columns}
 
-::: {.column width="56%"}
 ```text
-akhs-aleutian-dive/
+my-fisheries-or-mammal-project/
 ├── R/
-│   ├── 01_csv_to_parquet.R  # CSV/DB -> data/parquet/
-│   └── 02_query_helpers.R   # DuckDB + dbplyr helpers
-├── data/parquet/            # Partitioned Parquet (local or gs://)
-├── data-dict.yaml           # Living schema + biological metadata
-├── analysis.qmd             # Quarto report querying DuckDB lazily
+│   ├── 01_ingest_parquet.R  # CSV or Oracle/PG -> Parquet
+│   └── 02_duckdb_queries.R  # Reusable dbplyr functions
+├── data/parquet/            # Partitioned Parquet (or gs://)
+├── data-dict.yaml           # Units, QA codes & constraints
+├── report.qmd               # Quarto analysis & ggplots
 └── _targets.R               # Optional reproducible pipeline
 ```
-:::
-
-::: {.column width="44%"}
-**Try it this week:**
-
-1. Open a `.csv` or `.parquet` in Positron's **Data Explorer**
-2. Convert one heavy file with DuckDB `COPY ... (FORMAT PARQUET, COMPRESSION ZSTD)` or `arrow::write_parquet()`
-3. Replace a slow `readRDS()` / `read_csv()` call with `tbl(con, "read_parquet(...)")`
-:::
-
-::::
 
 ::: {.compact-resources}
-**Resources:** `arrow.apache.org` · `duckdb.org` · `data-dict.tidyverse.org` · `positron.posit.co`
+**Docs & Guides:** 
+
+- https://arrow.apache.org/docs/r/
+- https://duckdb.org/docs/api/r
+- https://data-dict.tidyverse.org
+- https://positron.posit.co
 :::

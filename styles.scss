@@ -121,6 +121,13 @@ $code-block-font-size: 0.64em !default;
     color: theme-color("white");
     font-size: 2.1em;
     border-bottom: none;
+    margin-bottom: 0.25em;
+}
+
+.reveal section[data-background-color] p {
+    color: theme-color("border");
+    font-size: 0.95em;
+    margin-top: 0.2em;
 }
 
 // Comfortable list rhythm
@@ -180,8 +187,13 @@ $code-block-font-size: 0.64em !default;
 }
 
 .reveal .smaller-code pre code {
-    font-size: 0.53em;
-    line-height: 1.26;
+    font-size: 0.57em;
+    line-height: 1.22;
+    max-height: 450px;
+}
+
+.reveal .smaller-code .callout {
+    margin-top: 0.35em;
 }
 
 .reveal .compact-resources {
@@ -189,19 +201,56 @@ $code-block-font-size: 0.64em !default;
     margin-top: 0.5em;
 }
 
-// Center Mermaid diagram cleanly on slide
+// Center Mermaid diagram cleanly on slide without vertical overflow
 .reveal pre.mermaid {
     background: transparent;
     border: none;
     box-shadow: none;
     text-align: center;
-    margin-top: 1.2em;
+    margin-top: 0.35em;
+    margin-bottom: 0.35em;
+}
+
+.reveal .cell-output-display figure {
+    margin: 0.25em 0;
+}
+
+.reveal .cell-output-display figure p:empty {
+    display: none;
 }
 
 .reveal .cell-output-display svg.mermaid-js,
+.reveal .cell-output-display svg[id^="mermaid-figure-"],
 .reveal .mermaid svg {
     max-width: 100%;
+    max-height: 390px;
+    width: auto;
     height: auto;
+}
+
+// Fix Pandoc pretty-printed newlines inside Mermaid <foreignObject> where
+// inline `white-space: break-spaces` adds blank lines that push labels down,
+// and keep subgraph headers on one centered line above their nodes.
+.reveal svg[id^="mermaid-figure-"] foreignObject div[style*="break-spaces"] {
+    white-space: normal !important;
+}
+
+.reveal svg[id^="mermaid-figure-"] .cluster-label foreignObject {
+    overflow: visible;
+}
+
+.reveal svg[id^="mermaid-figure-"] .cluster-label div {
+    position: relative;
+    left: 50%;
+    transform: translate(-50%, 4px);
+    max-width: none !important;
+    width: max-content !important;
+    white-space: nowrap !important;
+}
+
+.reveal svg[id^="mermaid-figure-"] .cluster-label .nodeLabel p {
+    font-weight: 700;
+    color: theme-color("navy");
 }
 
 // Clean tables
